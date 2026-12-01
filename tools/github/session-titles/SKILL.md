@@ -1,6 +1,6 @@
 ---
 name: session-titles
-version: 0.3.0
+version: 0.3.1
 description: Sweep open agent sessions (Claude Code and Codex), resolve the GitHub PR and issue key each one is working on, and prefix each session title so the session list is scannable at a glance. Dry-run by default; nothing is renamed until --apply. Use when asked to "label my sessions", "what is each session working on?", "retitle the agent sessions", or "/session-titles [--apply] [--include-archived]". (kstack)
 ---
 
@@ -225,6 +225,23 @@ The `:` separator and the optional whitespace cover hand-typed forms
 whose hand-typed prefix carries the same keys as the new one still changes
 (format only); mark such rows `format only` in the dry-run so the user can
 drop them.
+
+A key followed only by a space is also a leading prefix, but **only when every
+key in it equals the key being added**. A different key in that position may
+be part of what the title says, so it stays:
+
+```
+^(<PREFIX>-\d+\s+)?PR\s*#\s*\d+\s+   # number equals {pr}; key, if present, equals {issue}
+^<PREFIX>-\d+\s+                     # key equals {issue}
+```
+
+These rows are `format only` too.
+
+> **Worked example (OGUR, 2026-10-15).** Without this rule a scheduled run
+> renamed `OGUR-370 dispatch implementation` to
+> `OGUR-370 / OGUR-370 dispatch implementation`. With it the result is
+> `OGUR-370 / dispatch implementation`, and `OGUR-377 PR #449 rebase and
+> validation` becomes `OGUR-377 / PR#449 / rebase and validation`.
 
 ## 3a. Apply — Claude Code sessions
 

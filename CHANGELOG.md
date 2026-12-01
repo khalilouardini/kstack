@@ -37,6 +37,11 @@ the edges into every node sharing its `issue_ref`, in manifest order. A unit and
 its human review node with one `issue_ref` could not both match before, so no
 such candidate was admissible. Live-dependency drift still refuses.
 
+`/session-titles` 0.3.1 treats a key followed only by a space as a leading
+prefix when it equals the key being added, so `OGUR-370 dispatch …` becomes
+`OGUR-370 / dispatch …` instead of `OGUR-370 / OGUR-370 dispatch …`. A
+different key in that position is kept as part of the title.
+
 `/triage` 0.3.1 hardens inventory error handling and review-evidence fixtures,
 retains contradictory same-head findings and unknown severities as holds, and
 reports ledger/container provenance. Shared project-resolution and complete-file
