@@ -15,7 +15,7 @@ Build and human-merge this wave before selecting the next one. Invoke:
 
 ```text
 /wave plan [<milestone-id>|any] [--project "<p>"]... [--parallel N] [--accept-overlap <PR#>]... [--accept-graph-update <PR#>]... [--local-graph]
-/wave build --approve <comma-separated-issue-ids|all> [--fast] [--accept-graph-update <PR#>]... [--local-graph]
+/wave build --approve <comma-separated-issue-ids|all> [--accept-graph-update <PR#>]... [--local-graph]
 ```
 
 Invoking this skill explicitly opts into calling the Claude Code Workflow tool,
@@ -28,9 +28,7 @@ Plan accepts repeatable `--accept-overlap <PR#>` and delegates its validation
 to canonical `next`. Shared-file overlap is warning-only, including within the
 selected batch; technical dependencies remain constraints. Plan and build accept
 repeatable --accept-graph-update or one --local-graph under
-the shared contract below. Build accepts `--approve`, `--fast`, and graph source
-flags. Use `--fast` to request Fast mode for Codex reviews in the current build.
-Fast mode uses additional Codex credits.
+the shared contract below. Build accepts `--approve` and graph source flags; `--accept-overlap` on build is an unknown flag and must be rejected.
 
 ## Published graph admission
 
@@ -184,10 +182,8 @@ selection and approval. Legacy Run A records retain their old membership.
    use the publication contract's exact-head graph-coverage procedure. Otherwise refuse and quote the
    value (or `<missing>`); do not report EMPTY. Deduplicate this read-only
    preflight while preserving all selection tokens. `/next` checks again in A1.
-   For build, accept `--approve`, `--fast`, repeated --accept-graph-update or
-   one --local-graph. Reject flags outside each stage's allowed set. Reject
-   nonpositive N, absent build approval, or an approval list containing unknown
-   or stopped issues. N defaults
+   For build, accept `--approve`, repeated --accept-graph-update or one --local-graph; reject `--accept-overlap` as unknown. Reject other unknown flags,
+   nonpositive N, absent build approval, or an approval list containing unknown/stopped issues. N defaults
    to `/next`'s documented 3; announce the resolved count. Resolve repo root and
    fetched default branch for implementation; use its remote-tracking ref.
    Graph admission independently audits literal main under the shared contract;
@@ -218,11 +214,9 @@ selection and approval. Legacy Run A records retain their old membership.
    before dispatch §1; a merged or closed PR does not stop unrelated tracks.
 4. For build, obtain the exact returned Run A record from the human's checkpoint
    handoff and pass it as `args.plan_record`, plus `args.approve` (`"all"` or an
-   issue-id array). Pass `args.review_fast: true` only when the current build
-   invocation explicitly includes `--fast`. Validate against RUN_A, including
-   unique ids, plan/track coverage, absolute verified worktrees and STOPPED
-   evidence. Record the user's exact approval and wave id. Do not infer approval
-   from a prior plan invocation
+   issue-id array). Validate against RUN_A, including unique ids, plan/track
+   coverage, absolute verified worktrees and STOPPED evidence. Record the user's
+   exact approval and wave id. Do not infer approval from a prior plan invocation
    or use `resumeFromRunId` to transport data across Claude sessions. If the
    record is unavailable, recover its durable checkpoint before asking or planning again.
    Before Workflow, query each approved branch/worktree and its open/merged PRs.

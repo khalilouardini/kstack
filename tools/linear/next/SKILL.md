@@ -10,7 +10,7 @@ description: Read Linear and recommend one scoped issue, or a bounded parallel b
 
 Someone needs to decide what starts now, and the tracker holds more open work
 than fits in one head. Invoke as
-`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--accept-graph-update <PR#>]... [--local-graph]`.
+`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--accept-graph-update <PR#>]... [--local-graph] [--fast]`.
 Forward-looking;
 the complement to `triage`, which audits unfinished GitHub work backwards. Not
 for deciding whether a *new* idea is in scope (that is the `spec` pipeline's
@@ -41,6 +41,10 @@ this `/next` session, using the latest available Opus (minimum 5.5), effort High
 Apply its completion check to every output path, including PLAN_ONLY and a
 single selected task. Selection stays read-only; launch capability gaps must be
 reported explicitly rather than changing these settings.
+
+Use `/next --fast` to request Fast mode for downstream Codex reviews. This is
+an opt-in for the current recommendation and its handoffs. Fast mode uses
+additional Codex credits. See **Implementation kickoff** for the review command.
 
 ## Project filters — `--project "<name-or-id>"` (repeatable)
 
@@ -532,8 +536,8 @@ still means one paragraph per issue. Additionally:
   agent sessions in one working directory is the concurrency hazard this mode
   exists to manage, not to create. A fresh worktree may need the repo's install
   step re-run before its checks pass.
-- **With the flag, each engineering track carries its actual accepted overlaps
-  in its kickoff:** PR number, title, author and exact overlapping files. For
+- **With `--accept-overlap`, each engineering track carries its actual accepted
+  overlaps in its kickoff:** PR number, title, author and exact overlapping files. For
   READY_TO_BUILD or graphless implementation, include the **Rebase policy for
   accepted overlaps** above. PLAN_ONLY lists risks without a rebase step;
   human actions omit this clause. No overlap means no extra kickoff instruction.
@@ -593,8 +597,8 @@ This handoff follows the readiness state; it is not a second recommendation.
   `/dispatch-implementation <id> --plan-only`, honoring its scope/workspace rules.
   Produce the acceptance-cited plan and stop. No implementation or PR; build waits
   for <event, unmet condition, source>." Do not invent scope.
-- With the flag and actual file overlap, carry this engineering issue's PR
-  number, title, author and exact overlapping files in the paragraph. Include
+- With `--accept-overlap` and actual file overlap, carry this engineering issue's
+  PR number, title, author and exact overlapping files in the paragraph. Include
   the **Rebase policy for accepted overlaps** for READY_TO_BUILD or graphless
   implementation. PLAN_ONLY carries plan risks without a rebase step; human
   actions omit this clause. Apply the same rule to every parallel kickoff.
@@ -645,6 +649,15 @@ or null. Report malformed values and use 1 for these kickoffs. The permit
 bounds paid reviewer processes. Each controller still starts as soon as its own
 PR opens. Single implementation kickoffs omit the slot argument.
 
+When this `/next` invocation includes `--fast`, put the request in every
+paste-ready implementation kickoff and any active-PR handoff that asks for a
+review. Instruct the receiving session to resolve the reviewer for the actual
+open PR using `/pr-loop`'s routing preflight and add `--fast` to `/pr-loop`
+when it selects Codex, alongside any graph flags and review slots. For a Claude
+reviewer, use the ordinary loop command. Pass the flag only to `/pr-loop`.
+Omit this request from plan-only and human kickoffs and from recommendations
+where the current `/next` invocation omitted `--fast`.
+
 `next` only writes the kickoff. The receiving implementation session runs the
 loop. Plan-only and human kickoffs omit these instructions. `/wave` consumes
 `next` selection and starts review through its own B3 step.
@@ -654,12 +667,13 @@ loop. Plan-only and human kickoffs omit these instructions. `/wave` consumes
 Keep the recommendation short, normally one screen. The full accepted-overlap
 evidence list is the explicit exception; preserve every entry.
 
-With the flag, the **Accepted overlaps** list names every selected engineering
-track (and each default-mode parallel kickoff), with each PR's number, title,
+With `--accept-overlap`, the **Accepted overlaps** list names every selected
+engineering track (and each default-mode parallel kickoff), with each PR's number, title,
 author and exact overlapping files; write `none` when its scope is verified and
 does not overlap, or `unverified` for an unknown scope. Include unused/unverified
 accepted PRs and overlaps with sequenced/already-active candidates, even when no
-track is selected. Omit this list when the flag is absent and omit human actions.
+track is selected. When `--accept-overlap` is absent, omit this list. Omit human
+actions.
 
 Every milestone-dependent field below is **derived from the issue's resolved milestone**,
 never written literally. Under an explicit milestone argument the gate line

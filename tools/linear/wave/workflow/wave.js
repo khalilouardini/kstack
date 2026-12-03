@@ -2038,11 +2038,6 @@ function selectCandidates(input) {
         pool.length<input.requested ? 'INSUFFICIENT_BUILD_CANDIDATES' : 'PAIR_CONSTRAINTS'}};
 }
 // END SHARED SELECTION
-if (args.review_fast !== undefined && typeof args.review_fast !== 'boolean')
-  return refuse('review_fast must be a boolean');
-if (args.stage !== 'build' && args.review_fast)
-  return refuse('--fast is supported only by /wave build');
-
 const cfg = args.wave || {};
 const streaming=cfg.execution_mode==='streaming';
 if (cfg.execution_mode!=null && !['legacy','streaming'].includes(cfg.execution_mode))
@@ -2763,10 +2758,7 @@ const reviewOne=async t=>{
     if (admitted.auditEvidence) report.evidence.push(admitted.auditEvidence);
     const reviewed=admitted.review ? null : await call(`B3 review ${t.issue_id}`, `${graphContext(t)}${approvedGraphPrompt(t)}${admitted.prompt}${read(args.paths.pr_loop, 'no adaptation: parse existing final verdict report; BLOCKED asks nothing')}
 Run /pr-loop ${r.pr} --max-rounds ${rounds}${streaming ? ' --review-slots '+concurrency+' --test-slots '+testSlots : ''} ${(admitted.flags || graphFlags).join(' ')} in ${t.worktree}.
-${args.review_fast ? `This build explicitly requested Codex Fast mode. Resolve the reviewer engine for
-this PR using pr-loop's normal routing preflight. Pass --fast only when that
-route selects Codex. Use the invocation shown above when it selects Claude.
-` : ''}Approved plan for this track: ${JSON.stringify(a.plans.find(p=>p.issue_id===t.issue_id))}.
+Approved plan for this track: ${JSON.stringify(a.plans.find(p=>p.issue_id===t.issue_id))}.
 Implementation acceptance evidence for this track: ${JSON.stringify(r.acceptance_evidence)}.
 For frontend or mixed work, inspect the planned localhost demo and/or screenshots
 against the ticket's review eval and implemented revision before reviewer/human
