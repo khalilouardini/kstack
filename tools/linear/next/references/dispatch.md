@@ -64,9 +64,11 @@ child. Then compare the kickoff and proposal ID sets for exact equality, and
 require one distinct child per issue. Check every envelope for parent, fresh
 context, latest Opus >=5.5,
 explicit High, and the named dispatcher with `--from-next`, `--model` and
-`--effort high`. Include PLAN_ONLY IDs; exclude sequenced and merely ranked
-issues without kickoffs. Fix missing envelopes before answering. The output's
-usual length target never permits dropping them.
+`--effort high`. Check that each implementation kickoff carries any explicit
+Fast mode request under **Implementation kickoff** in `SKILL.md`, so a fresh
+child can apply it from the kickoff alone. Include PLAN_ONLY IDs; exclude
+sequenced and merely ranked issues without kickoffs. Fix missing envelopes before
+answering. The output's usual length target never permits dropping them.
 
 Human-only actions keep their human kickoff. Active work gets its existing
 session/branch/PR resume instruction; never create a duplicate to satisfy this

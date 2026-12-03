@@ -73,6 +73,13 @@ complete pagination, scope interpretation, ownership and actual dependency reads
 - A PLAN_ONLY kickoff still stops at the plan. A human action gets no PR loop.
   A live branch or PR receives a resume instruction without a duplicate session.
   Wave selection alone starts no loop. Wave review stays in B3.
+- Repeat with `/next --fast` and `/next --parallel 2 --fast`. Selection stays
+  the same. Each implementation kickoff, pasted on its own, requests `--fast`
+  on its `/pr-loop` command when that PR routes to Codex, preserving any graph
+  and review-slot arguments. With a Claude reviewer the ordinary command
+  applies. The same rule applies to an active PR handoff that requests review.
+  Plan-only and human kickoffs omit the flag. Repeat without `--fast` after an
+  opted-in invocation and verify that the new handoffs omit the request.
 
 ## Frontend evidence handoff cases (prompt-level)
 
