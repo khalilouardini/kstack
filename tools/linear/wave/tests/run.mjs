@@ -1287,6 +1287,40 @@ tests.push(async()=>{
   }
 });
 
+cases.push({number:cases.length+1,name:'Fast mode is a build-only opt-in for Codex reviewers'});
+tests.push(async()=>{
+  for (const optIn of [undefined,false,true]) {
+    const r=await run('build',(f,a)=>{
+      if (optIn !== undefined) a.review_fast=optIn;
+    });
+    const reviews=r.calls.filter(c=>c.label.startsWith('B3 review '));
+    assert.ok(reviews.length>0);
+    for (const review of reviews) {
+      assert.doesNotMatch(review.prompt.match(/^Run \/pr-loop .*$/m)[0],/--fast/);
+      if (optIn) assert.match(review.prompt,/Pass --fast only when that\s+route selects Codex\./);
+      else assert.doesNotMatch(review.prompt,/--fast/);
+    }
+    assert.ok(r.calls.filter(c=>!c.label.startsWith('B3 review ')).every(c=>!c.prompt.includes('--fast')));
+  }
+
+  const streaming=await run('build',(f,a)=>{
+    streamingArgs(f,a);a.review_fast=true;
+  });
+  const review=streaming.calls.find(c=>c.label==='B3 review T-1');
+  assert.match(review.prompt,/--review-slots 1 --test-slots 1/);
+  assert.match(review.prompt,/Pass --fast only when that\s+route selects Codex\./);
+
+  for (const [stage,value,reason] of [
+    ['plan',true,/only by \/wave build/],
+    ['build','true',/review_fast must be a boolean/],
+  ]) {
+    const invalid=await run(stage,(_f,a)=>{a.review_fast=value;});
+    assert.equal(invalid.result.state,'STOPPED');
+    assert.match(invalid.result.stop_reason,reason);
+    assert.equal(invalid.calls.length,0);
+  }
+});
+
 let failed=0;
 for(let i=0;i<tests.length;i++)try{await tests[i]();console.log(`PASS ${cases[i].number} ${cases[i].name}`);}catch(e){failed++;console.error(`FAIL ${cases[i].number} ${cases[i].name}: ${e.stack}`);}
 console.log(`${tests.length-failed}/${tests.length} wave cases passed`);
