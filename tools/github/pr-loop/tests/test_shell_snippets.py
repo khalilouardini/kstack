@@ -1,4 +1,4 @@
-"""SKILL.md's first-review trigger and ledger key, run as printed under each shell."""
+"""Run SKILL.md's shell snippets as printed under bash and zsh."""
 import functools
 import json
 import os
@@ -154,6 +154,45 @@ class DisposableCheckoutTests(ShellCase):
         text = REVIEW_SKILL.read_text()
         self.assertIn('Never run `git worktree add`', text)
         self.assertEqual(re.findall(r'disposable\s+(?:detached\s+)?worktree', text), [])
+
+
+class ModeDefaultTests(ShellCase):
+    def resolve(self, argv, **overrides):
+        values = dict(REVIEWER_ENGINE='codex', FAST_MODE='auto', DEFER_CI_MODE='auto',
+                      CI_CHECKS='all', CI_DEFER_CONFIGURED='true')
+        values.update(overrides)
+        script = assignments(**values) + fence('DEFER_CI=false')
+        script += 'printf "%s|%s\\n" "$DEFER_CI" "${REVIEW_ARGS[*]}"\n'
+        return subprocess.run([*argv, '-c', script], cwd=self.root, capture_output=True, text=True)
+
+    @each_shell
+    def test_resolved_modes(self, argv):
+        cases = [
+            ({}, 'true|--fast'),
+            ({'REVIEWER_ENGINE': 'claude'}, 'true|'),
+            ({'CI_DEFER_CONFIGURED': 'false', 'CI_CHECKS': 'none'}, 'false|--fast'),
+            ({'FAST_MODE': 'off'}, 'true|'),
+            ({'DEFER_CI_MODE': 'off'}, 'false|--fast'),
+            ({'FAST_MODE': 'on', 'DEFER_CI_MODE': 'on'}, 'true|--fast'),
+        ]
+        for overrides, expected in cases:
+            with self.subTest(**overrides):
+                result = self.resolve(argv, **overrides)
+                self.assertEqual((result.returncode, result.stdout), (0, expected + '\n'),
+                                 result.stderr)
+
+    @each_shell
+    def test_unsupported_modes_block(self, argv):
+        cases = [
+            ({'REVIEWER_ENGINE': 'claude', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
+            ({'CI_DEFER_CONFIGURED': 'false', 'DEFER_CI_MODE': 'on'}, 'requires ci.defer'),
+            ({'CI_CHECKS': 'none'}, 'requires ci.checks'),
+        ]
+        for overrides, expected in cases:
+            with self.subTest(**overrides):
+                result = self.resolve(argv, **overrides)
+                self.assertEqual((result.returncode, result.stdout), (2, ''), result.stderr)
+                self.assertIn(expected, result.stderr)
 
 
 class FirstReviewTriggerTests(ShellCase):

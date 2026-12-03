@@ -121,7 +121,7 @@ claude_review_model:
 # null → /pr-loop refuses.
 ci:
   checks: null                   # required | all | none
-  # Optional /pr-loop --defer-ci; null leaves ordinary CI unchanged.
+  # Configuring this enables deferred CI for /pr-loop. Null uses ordinary CI.
   # Set only after creating the ci:hold label and adopting the workflow protocol
   # in tools/github/pr-loop/references/deferred-ci.md. Example:
   # defer:
