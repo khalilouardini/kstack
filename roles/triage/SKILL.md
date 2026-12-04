@@ -1,6 +1,6 @@
 ---
 name: triage
-version: 0.5.0
+version: 0.5.1
 description: Score open work against scope and report PR intent, merge/CI, review-loop evidence and unresolved threads. Default PR-only; optional repeated project and label filters. Read-only proposal; never reviews, merges or closes. Use when asked to "triage the backlog", "clean up the open PRs", "which branches can we delete?", or "/triage [prs|branches|worktrees|all] [--project <name-or-ID>]... [--label <name>]...". (kstack)
 ---
 
@@ -173,10 +173,9 @@ membership from a prerequisite mention.
 
 Read `references/pr-status.md` once with the file-reading tool and follow it
 top to bottom for **every** scored PR, including `CLOSE` and `PARK`. If unreadable,
-stop. Collect body, complete changed files, state/head/base, CI,
-all reviews/threads/replies and available loop reports. This is evidence
-collection, not a fresh review. Missing status evidence is reported as UNKNOWN
-with its error; keep known facts and do not manufacture zeros.
+stop. Collect body, complete changed files, state/head/base, CI, all reviews,
+threads and replies, and available live progress and loop reports. Missing
+status evidence is reported as UNKNOWN with its error. Preserve known facts.
 
 Bucket mechanically before judgement: stale (>30 days without an update), huge
 (>5,000 changed lines), conflicted (`mergeable=CONFLICTING`), red (failing checks).
@@ -223,16 +222,20 @@ and removed from actionable merge candidates.
 ### Every PR pass needs a complete merge order
 
 Every proposal that scores PRs must include a **recommended merge order** for
-all `MERGE` and `REBASE+MERGE` candidates, not only the first few actions. Order
-PRs by their actual dependencies and shared-file collisions, and say why that
-order is safe. When one candidate is red or conflicted, keep it in the ordered
-list at the point it can proceed and name the checks or conflict resolution
-that must happen first. Do not imply that a blocked PR is ready to merge.
+all `MERGE` and `REBASE+MERGE` candidates. Put verified prerequisites first,
+and use conflict analysis to determine any required sequence. Among candidates
+that can safely go next, recommend higher-priority work first. Cite the user's
+stated priority, the scope contract, repository labels, or verified priority
+from linked issue metadata already collected in Step 2. Mark absent priority evidence
+`Priority unknown` where it affects the recommendation. Keep held candidates
+at their conditional place and name what must happen before each can merge.
 
 Use the complete, stable file snapshots from Step 2 for intersections, including
 both `filename` and `previous_filename` for renames. Inspect shared-file diff
-sections when they could affect order. Independent lanes may proceed in
-parallel; table position alone must not create a dependency. Every candidate
+sections to determine whether the changes can land independently or require a
+specific sequence. Name the affected PR and path when a collision drives the
+order. Independent lanes may proceed in parallel. Show parallel lanes
+explicitly even when recommending one PR first by priority. Every candidate
 must occur exactly once in the order/lanes, including held candidates with the
 condition that releases them. If file evidence is incomplete or the head is
 unstable, label ordering UNKNOWN and name what must be re-read. If the
@@ -303,12 +306,19 @@ git worktree list
 ### Required PR overview
 
 Use the same table in the final response and the proposal, with one row per
-scored PR, including held candidates and state transitions. Keep cells on one
-line and escape any literal pipes.
+scored PR, including held candidates and state transitions. Sort candidates by
+the recommended steps and put non-candidates below them. Keep cells on one line
+and escape any literal pipes.
 
-| PR | Project | Mergeable now? | Review needed? | Rationale | PR summary | Merge order |
-|---|---|---|---|---|---|---|
+| Merge order | PR | Project | Mergeable now? | Review stage | Review needed? | Rationale | PR summary |
+|---|---|---|---|---|---|---|---|
 
+- **Merge order** gives every open `MERGE` and `REBASE+MERGE` candidate a
+  numbered step, an explicit independent lane, or `Unknown` with the missing
+  evidence. Include the priority or the prerequisite/conflict that drives the
+  position and any release condition. For example, `1 · P1 release blocker`,
+  `2 · after #41 lands · rebase app/routes.py`, or
+  `1B · parallel with #41 · no overlap`. Use `—` for non-candidates.
 - **PR** links the PR by number and title.
 - **Project** lists the exact project or milestone labels attached to the PR.
   Recognize versioned MVP labels case-insensitively, including space and hyphen
@@ -325,6 +335,16 @@ line and escape any literal pipes.
   when missing or unstable evidence prevents deciding readiness. Explain the
   green check as a readiness recommendation. The maintainer authorizes merges
   separately.
+- **Review stage** names the current observed phase or latest verified review
+  outcome for every open scored PR. Include the reviewer engine when verified
+  and show the invocation's exact round and cap when known, for example
+  `Codex loop · round 9/10 · Reviewing` or
+  `Codex loop · round 10/10 · ROUNDS_EXHAUSTED`. Keep the known round if the cap
+  is unavailable (`round 9 · cap unknown`). If live progress cannot be verified,
+  show the latest verified outcome or review status, such as `Human approved`,
+  `Awaiting re-review after push`, `Not yet reviewed`, or `Unknown`. If earlier
+  head or interrupted progress explains that status, show it with its known
+  round and cap and label it explicitly. Use `—` for closed or merged PRs.
 - **Review needed?** Assess every open scored PR using the current-head
   review evidence from Step 2, regardless of its scope verdict or CI status.
   Use the first applicable status and name any other review holds in Rationale.
@@ -344,16 +364,13 @@ line and escape any literal pipes.
   condition that must be cleared.
 - **PR summary** describes the main change in one sentence, grounded in Step 2.
   Use `Unknown` if the intent evidence is insufficient.
-- **Merge order** gives every OPEN `MERGE` and `REBASE+MERGE` candidate its
-  step or independent lane from Step 3. Show held candidates at their
-  conditional place (for example, `2 · after #41 and CI passes`). Use
-  `Unknown` where the order cannot be verified and `—` for non-candidates.
 
 If no PRs match, the PR pass is unavailable, or the invocation only covers
 branches/worktrees, print these same headers and one status row. Label the row
 `No matching PRs`, `PR pass unavailable`, or `PR pass skipped`. Give the reason
 in Rationale and use `—` for inapplicable cells. For an unavailable pass,
-show `Unknown` in Project, Mergeable now?, Review needed?, and Merge order.
+show `Unknown` in Merge order, Project, Mergeable now?, Review stage, and
+Review needed?.
 
 ### Proposal file
 
@@ -394,8 +411,9 @@ linked current body/files/diff. Cite scope and name supersession for CLOSE.>
 
 <State/draft and full head/base refs+SHAs; raw GitHub mergeStateStatus and mergeable;
 CI mode and named buckets/missing expected checks with links;
-reviewed SHA vs current SHA; posted loop verdict/source/head/date/rounds or
-UNKNOWN; separately derived agent review assessment and stale history;
+reviewed SHA vs current SHA; live stage or posted verdict, with source, head,
+timestamp, round and cap where known; separately derived review assessment and
+stale history;
 qualifying human approval, if any, with a link;
 P0/P1/P2/P3/unknown counts and appendix link; optional ledger availability;
 explicit dependency, evidence and human holds; snapshot time/stability.>
@@ -409,8 +427,9 @@ bounds when collection is partial. Also link blocking summary-only findings.>
 
 ## Recommended merge order and next actions
 <Every OPEN MERGE and REBASE+MERGE candidate exactly once, in dependency order
-or explicitly independent lanes. Name actual dependency edges, rename-aware
-file intersections and every release condition. Unknown order stays explicit.
+or explicitly independent lanes. Cite the priorities that drove the order and
+name actual dependency edges, rename-aware file intersections and every release
+condition. Unknown order stays explicit.
 Filtered run: intersections cover scored set only; excluded PRs may overlap.>
 <Next actions for CLOSE/PARK and requested branch/worktree findings.>
 
