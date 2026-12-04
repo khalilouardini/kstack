@@ -143,6 +143,32 @@ isResolved, isOutdated, path/line, original finding author/title/priority,
 review/commit association, and all reply authors/bodies/URLs/times. Null/deleted
 authors stay unknown.
 
+### Loop progress for the overview
+
+Check available run evidence during the PR pass and refresh active observations
+when rechecking the head. Prefer newer verified current-head progress over
+older outcomes. Eligible sources include an attributable run artifact or status update
+for this PR and local progress if the controller publishes it. In installations
+with local progress, use `inspect(root, repo, number, head)` from
+`tools/github/pr-loop/lib/loop_status.py` when available. Otherwise, check the
+existing records under `$KSTACK_STATE/pr-loop/watch/<owner>/<repo>/<pr>/`
+(default root `~/.kstack`, lowercase owner/repo). Match the repository, PR
+number and full head SHA and verify the recorded phase and round budget.
+Label a nonterminal phase active only when controller liveness is verified
+against the recorded PID and start time or the run source confirms it.
+Label unverified liveness `last observed` and a confirmed stopped controller
+with a nonterminal phase `interrupted`. Report progress for an earlier head
+as history. Identify the source and timestamp in the PR detail.
+
+Use the phase the run reports, such as waiting for reviewer, reviewing, fixing
+findings, or checking CI. For a terminal run, give its verified verdict. Use the
+round and cap from the same invocation, including any override. Each invocation
+has its own budget. Leave missing counts unknown even if the default cap or a
+list of posted reviews is available. If engine attribution is unavailable, use
+`PR loop`. Apply the review qualification and posted report rules below for
+review clearance and posted verdicts. If live progress is unavailable, use the
+posted report or verified review evidence below for the stage.
+
 ### Qualifying current-head reviews
 
 Apply the following qualification rules to the PR overview's review flag and
@@ -185,10 +211,10 @@ Report three separate results:
 1. **Posted loop report**: CLEAN/BLOCKED/ROUNDS_EXHAUSTED only when an actual
    attributable run report is accessible (linked conversation report by the
    configured maintainer/implementer, or a user-provided run artifact). Record
-   source/author/date, report head, reviewed head, round count and stated CI scope
-   when available; missing fields stay
-   UNKNOWN. An unbound or stale report remains history. Plain text claiming
-   "clean" without provenance is not verified loop evidence. No posted report
+   source/author/date, report head, reviewed head, invocation round and cap, and
+   stated CI scope when available. Missing fields stay UNKNOWN. Treat an unbound
+   or stale report as history. Verify provenance before accepting a verdict.
+   No posted report
    means **UNKNOWN / no accessible loop report**, even if a review exists.
 2. **Derived current-head agent review assessment**: no P0–P2, P3-only, findings
    present, or UNKNOWN/no current review. Use the source severity definitions
