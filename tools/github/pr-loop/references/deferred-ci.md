@@ -1,6 +1,7 @@
 # Deferred CI — `--defer-ci`
 
-This mode holds opted-in GitHub Actions jobs during review/fix rounds, releases
+`/pr-loop` enables this mode by default when `ci.defer` is configured.
+It holds opted-in GitHub Actions jobs during review/fix rounds, releases
 them once review has no P0–P2 findings, and verifies the resulting run before
 `CLEAN`. Local lint/changed-file tests, frontend evidence, the ordinary configured
 CI gate and merge authorization still apply. Independent CI providers are not
@@ -69,12 +70,12 @@ Validate the workflow with actionlint when adopting it.
 
 ## Controller setup — after all ordinary preflight/binding checks
 
-Reject `--defer-ci` with `ci.checks: none`, missing `ci.defer`, missing repository
-label or a workflow without the protocol marker. Do not fall back to ordinary CI
-after a deferred-CI failure. Before any round without the flag, inspect PR labels
-and the saved state below: a `ci:hold` label or matching-head deferred state
-requires resuming with `--defer-ci`. This prevents skipped jobs from satisfying
-the ordinary gate after an interrupted run.
+Deferred CI requires `ci.checks: required` or `all`, `ci.defer`, the repository
+label and the workflow protocol marker. Do not fall back to ordinary CI after
+a deferred CI failure. Before any round with deferred CI disabled, inspect PR
+labels and the saved state below. A `ci:hold` label or matching-head deferred
+state requires resuming with `--defer-ci`. This prevents skipped jobs from
+satisfying the ordinary gate after an interrupted run.
 
 Write the exact `ci.defer` mapping as JSON to `$SCRATCH/ci-defer.json`. Use a
 durable state path outside the repo, never `$SCRATCH`:

@@ -109,7 +109,9 @@ review-comments requires implementer_engine before edits/replies.
 
 ## Model and launch contract
 
-Codex preserves review_model defaults, first-review risk escalation, and --fast.
+Codex preserves review_model defaults and first-review risk escalation.
+The loop enables Fast mode for Codex by default and accepts `--no-fast` to use
+the host's configured service tier.
 Claude uses claude_review_model.slug/effort, defaulting to sonnet/high. Explicit
 --model/--effort override the selected engine only. Reject GPT settings and --fast
 for Claude; never pass Codex service-tier or reasoning flags to it. A model alias
@@ -127,7 +129,8 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
 ```
 
 REVIEW_SKILL is the readable canonical absolute review-claude-pr/SKILL.md path,
-not a generated pointer. REVIEW_ARGS contains --fast only for Codex when asked.
+not a generated pointer. `REVIEW_ARGS` contains `--fast` for Codex unless the
+invocation includes `--no-fast`.
 Use a new report directory outside the consuming repository. Check exit status
 and parse JSON: FINDINGS or REVIEW_CLEAR is review evidence, **never CLEAN**.
 A nonzero status, invalid JSON or missing result blocks. Keep reports private;

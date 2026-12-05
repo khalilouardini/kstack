@@ -42,9 +42,10 @@ Apply its completion check to every output path, including PLAN_ONLY and a
 single selected task. Selection stays read-only; launch capability gaps must be
 reported explicitly rather than changing these settings.
 
-Use `/next --fast` to request Fast mode for downstream Codex reviews. This is
-an opt-in for the current recommendation and its handoffs. Fast mode uses
-additional Codex credits. See **Implementation kickoff** for the review command.
+`/pr-loop` defaults to Fast mode for Codex reviewers. `/next --fast` still
+carries an explicit request in the current recommendation and its handoffs.
+Fast mode uses additional Codex credits. See **Implementation kickoff** for
+the review command.
 
 ## Project filters — `--project "<name-or-id>"` (repeatable)
 

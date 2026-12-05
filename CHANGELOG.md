@@ -6,6 +6,10 @@
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.
 
+`pr-loop` 0.13.1 defaults to Fast mode for Codex reviewers and deferred CI
+for repositories with `ci.defer` configured. Use `--no-fast` or `--no-defer-ci`
+to opt out for one invocation.
+
 `pr-loop` 0.13.0 adds opt-in `--defer-ci`: a per-PR `ci:hold` label suppresses
 configured Actions jobs while review/fix rounds run. The controller cancels only
 active runs associated with that PR, releases CI once review is clear, and pins
