@@ -379,6 +379,7 @@ const SKILLS = [
 
   { n:"/review-claude-pr", href:"../tools/github/review-claude-pr/SKILL.md", t:"gh", p:3, e:null, does:"The reviewer half: a defect-first pass posted as a P0–P3 comment review and marked with the reviewed head SHA.", says:["review PR #N","give me a defect review"] },
   { n:"/review-comments", href:"../tools/github/review-comments/SKILL.md", t:"gh", p:3, e:null, does:"The implementer half: finds genuinely unanswered threads across all three feedback surfaces, fixes the code, replies as the implementation agent, and posts the summary comment last.", says:["answer the review comments","address the feedback"] },
+  { n:"/triage-watch", href:"../tools/github/triage-watch/SKILL.md", t:"gh", p:3, e:null, does:"Opens a live PR table and merge plan with project and label filters, review rounds, and deferred CI.", says:["watch the PRs for these projects"] },
   { n:"/pr-loop", href:"../tools/github/pr-loop/SKILL.md", t:"gh", p:3, e:null, does:"Coordinates reviewer and implementer with bounded rounds. CLEAN requires configured CI checks at the reviewed head; a repository without CI explicitly selects none. Merge requires human authorization.", says:["drive the review until it's clean"] },
 
   { n:"/land", href:"../core/land/SKILL.md", t:"core", p:4, e:null, does:"Dedicated branch, gates green, atomic commits, PR opened — with the concurrent-session guards: re-verify the branch and the staged set before every commit. Stops at the PR.", says:["land this","commit and push","open a PR"] },

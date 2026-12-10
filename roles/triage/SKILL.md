@@ -1,6 +1,6 @@
 ---
 name: triage
-version: 0.5.1
+version: 0.6.0
 description: Score open work against scope and report PR intent, merge/CI, review-loop evidence and unresolved threads. Default PR-only; optional repeated project and label filters. Read-only proposal; never reviews, merges or closes. Use when asked to "triage the backlog", "clean up the open PRs", "which branches can we delete?", or "/triage [prs|branches|worktrees|all] [--project <name-or-ID>]... [--label <name>]...". (kstack)
 ---
 
@@ -11,7 +11,7 @@ description: Score open work against scope and report PR intent, merge/CI, revie
 The repo has accumulated more open work than anyone can hold in their head —
 open PRs, unmerged branches, stale worktrees — and someone needs a defensible
 disposition for each one. Invoke as
-`/triage [prs|branches|worktrees|all] [--project "<name-or-ID>"]... [--label <name>]...`
+`/triage [prs|branches|worktrees|all] [--project "<name-or-ID>"]... [--label <name>]... [--watch-assessment <path>]`
 (default `prs`). This skill produces **a proposal**; it never executes it. Not
 for deciding whether a *new* idea is in scope (that is the `spec` pipeline), and
 not for picking what to work on next.
@@ -97,7 +97,7 @@ This holds even if the proposal is obviously correct or the request says
 
 **Enforcement honesty:** this is **prompt-level**. Nothing in the harness blocks
 a mutating `gh` or `git` call; the contract asks, and the proposal file is the
-only artifact the skill is supposed to leave behind. Treat it as a hard rule
+default artifact. Treat it as a hard rule
 anyway. A host that runs this skill with `Bash` withheld makes it
 tool-list-enforced; say which case you are in if the user asks.
 
@@ -302,6 +302,12 @@ git worktree list
   this wrong destroys work that was never pushed.
 
 ## Step 5 — write the proposal
+
+For a PR pass, `--watch-assessment <path>` also exports the structured
+[Triage Watch scope assessment](../../tools/github/triage-watch/references/local-inputs.md#scope-assessment-from-triage).
+Use the same verified PR heads, bases, scope citations, judgments and
+one-sentence PR summaries as the normal proposal. An unstable or unscored row
+has no exportable judgment. The export is an optional local recommendation.
 
 ### Required PR overview
 

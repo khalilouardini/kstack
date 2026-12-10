@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.13.0
+version: 0.14.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -415,6 +415,32 @@ follow its controller setup after every ordinary preflight/binding check passes.
 Acquire the hold once at each freshly bound round head, before any paid
 review. Stop on helper failure. Local gates and review routing remain in force.
 Without a hold or matching saved state, the default loop is unchanged.
+
+## Local status for Triage Watch
+
+After preflight, initialize this once in the persistent controller shell:
+
+```bash
+WATCH_RUN=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+watch_stage() {
+  python3 "$STACK_ROOT/tools/github/pr-loop/lib/loop_status.py" \
+    --repo "$OWNER_REPO" --pr "$PR" --run "$WATCH_RUN" --controller "$$" \
+    --head "$HEAD" --round "${2:-$N}" --max-rounds "$MAX_ROUNDS" --stage "$1" \
+    "${WATCH_DEFER[@]}" || true
+}
+WATCH_DEFER=()
+if [ "$DEFER_CI" = true ]; then WATCH_DEFER=(--defer-ci); fi
+```
+
+Once step 1 verifies the bound head, call `watch_stage binding`. Pass
+`--watch-loop "$WATCH_RUN" "$$" "$N" "$MAX_ROUNDS" "$DEFER_CI"` to
+`bin/run-review`; it publishes the actual permit wait and reviewer launch.
+At steps 3, 3a and 4 call `watch_stage reading`, `watch_stage checking_ci`, or
+`watch_stage fixing` on entry. Publish `clean`, `blocked`, or `exhausted` before
+reporting a terminal verdict. For exhaustion pass the actual completed round
+count and bind the final verified head if the implementation just pushed it.
+Publish a changed head only after its existing verification passes. An
+unavailable local status record never changes a review, CI, or merge decision.
 
 ## The round
 

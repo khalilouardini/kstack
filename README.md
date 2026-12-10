@@ -136,6 +136,7 @@ half-day estimate, refuses to estimate what it cannot name),
 |---|---|
 | [`/review-claude-pr`](tools/github/review-claude-pr/SKILL.md) | Produces the review — P0–P3 findings as a comment review, marked with the head SHA |
 | [`/review-comments`](tools/github/review-comments/SKILL.md) | Answers existing comments — fixes the code, replies as the implementer, summary comment last |
+| [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Live local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI | Merges, reviews, or tracker writes |
 | [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves unattended, bounded rounds, repeat-finding detector |
 
 The implementation session keeps fixes; `/pr-loop` resolves a separate reviewer
@@ -199,13 +200,16 @@ with separate worker, review, and local-test limits.
 ```text
 /next --project "Release Amber" --project "Release Blue" --parallel 3
 /triage prs --project "Release Amber" --label release
+/triage-watch --project "Release Amber, Release Blue" --label release
 ```
 
 `/next` resolves the projects to one combined batch, preserves each track's
 scope and gate, and proposes separate branch/worktree kickoffs. It creates
 nothing. `/triage` uses the project union intersected with the requested label
 and writes a proposal with PR intent, current-head CI/review evidence, and
-merge lanes. Neither recommendation is merge authorization.
+merge lanes. `/triage-watch` opens the live table for both projects and refreshes
+their GitHub status and merge plan. These workflows leave the merge decision to
+the maintainer.
 
 ### Prepare orchestration and inspect it
 

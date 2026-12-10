@@ -527,6 +527,9 @@ def review_round(args, scratch, detail):
                            root=getattr(args, 'slot_state', None), timeout=args.slot_wait)
     else:
         admission = nullcontext(None)
+    from loop_status import runner_stage
+    if slots is not None:
+        runner_stage(args, "queued")
     queued_at = time.monotonic()
     with admission as fd:
         acquired_at = time.monotonic()
@@ -539,6 +542,7 @@ def review_round(args, scratch, detail):
                    run(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=repo))
         if current != before:
             raise Blocked('review checkout changed while waiting for a resource permit')
+        runner_stage(args, "reviewing")
         started_at = time.monotonic()
         try:
             output, launched = launch(argv, engine=engine, cwd=repo, env=reviewer_env,
@@ -649,6 +653,7 @@ def review_main():
     parser.add_argument('--slot-wait', type=float, default=7200)
     parser.add_argument('--review-slots', type=int)
     parser.add_argument('--slot-state')
+    parser.add_argument('--watch-loop', nargs=5, metavar=('RUN', 'PID', 'ROUND', 'CAP', 'DEFERRED'))
     args = parser.parse_args()
     try:
         print(json.dumps(execute(args)))
