@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Triage Watch</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div>
+        <h1>Triage Watch</h1>
+        <p class="repo" id="repo">Pull requests</p>
+      </div>
+      <div class="refresh">
+        <span class="freshness" id="freshness" role="status">Connecting</span>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <section aria-label="Pull requests">
+      <div class="toolbar">
+        <div class="views" aria-label="View">
+          <button type="button" id="plan" aria-pressed="true">Merge plan</button>
+          <button type="button" id="all" aria-pressed="false">All open PRs</button>
+        </div>
+        <div class="filters">
+          <details class="filter" id="project-picker">
+            <summary><span id="project-label">Projects</span><span class="chevron" aria-hidden="true"></span></summary>
+            <div class="options" id="project-options"></div>
+          </details>
+          <details class="filter" id="label-picker">
+            <summary><span id="label-label">GitHub labels</span><span class="chevron" aria-hidden="true"></span></summary>
+            <div class="options" id="label-options"></div>
+          </details>
+          <button type="button" id="clear" hidden>Clear filters</button>
+        </div>
+      </div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <div class="view-meta">
+        <div id="scope" class="scope" aria-live="polite"></div>
+        <div id="tally" class="tally"></div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="PR table" tabindex="0">
+        <table class="triage-table">
+          <caption class="sr-only">Pull requests and landing advice for the current selection</caption>
+          <thead>
+            <tr>
+              <th scope="col">Merge order</th>
+              <th scope="col">PR</th>
+              <th scope="col">Project</th>
+              <th scope="col">Mergeable now?</th>
+              <th scope="col">Review stage</th>
+              <th scope="col">Review needed?</th>
+              <th scope="col">Rationale</th>
+              <th scope="col">PR summary</th>
+              <th scope="col">Next action</th>
+            </tr>
+          </thead>
+          <tbody id="rows"><tr><td class="empty" colspan="9">Reading the repository…</td></tr></tbody>
+        </table>
+      </div>
+      <details class="footnote" id="evidence" hidden>
+        <summary id="coverage">Project data</summary>
+        <p id="footnote"></p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

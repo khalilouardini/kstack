@@ -110,6 +110,8 @@ nowhere.
 
 ### Operate
 
+- "watch triage", "open the live PR dashboard", "monitor merge order across
+  projects" → invoke `/triage-watch` (preserve project and GitHub label filters)
 - "update kstack", "reinstall kstack", "refresh the shared skills", "are the
   shared skills current everywhere" → invoke `/update-stack` (preserve
   `--check`; in established kstack context, "reinstall gstack" routes here).
