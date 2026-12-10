@@ -209,6 +209,12 @@ merge lanes. Neither recommendation is merge authorization.
 
 ### Prepare orchestration and inspect it
 
+Next, wave and dispatch use live Linear blockers by default. A newly opened
+issue can be selected once its scope and prerequisites check out. Generate an
+issue dependency view with `/issue-graph linear <project, milestone or issue>`.
+Use existing graph admission for work with applicable graph-backed gates or
+when explicitly selecting a graph source. See [execution admission](tools/linear/next/references/execution-admission.md).
+
 `/linear-roadmap` refreshes the local typed record and Mermaid view by default;
 use `--publish` explicitly to open or update a graph PR. Project-wide
 coverage warnings are separate from candidate eligibility: mapped work can

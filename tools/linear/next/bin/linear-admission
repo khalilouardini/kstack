@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Evaluate selected Linear issues from cited, freshly collected evidence."""
+import argparse
+import json
+from pathlib import Path
+import runpy
+import sys
+
+ROADMAP = Path(__file__).resolve().parents[2] / 'linear-roadmap' / 'bin'
+GRAPH = runpy.run_path(str(ROADMAP / 'graph-admission'))
+COVERAGE = GRAPH['COVERAGE']
+digest = GRAPH['digest']
+required_text = GRAPH['required_text']
+
+
+def canonical_uuid(value, label):
+    if not isinstance(value, str) or not COVERAGE['UUID'].fullmatch(value):
+        raise ValueError(f'{label}: canonical Linear UUID required')
+    return value
+
+
+def read_issues(snapshot):
+    if snapshot.get('complete') is not True or not isinstance(snapshot.get('issues'), list):
+        raise ValueError('complete Linear evidence is required')
+    issues, identifiers = {}, set()
+    for issue in snapshot['issues']:
+        key = canonical_uuid(issue['id'], 'issue.id')
+        identifier = issue['identifier']
+        if not isinstance(identifier, str) or not COVERAGE['IDENTIFIER'].fullmatch(identifier) or key in issues or identifier in identifiers:
+            raise ValueError('unique issue UUIDs and identifiers required')
+        if issue['project_id'] is not None:
+            canonical_uuid(issue['project_id'], 'issue.project_id')
+        issues[key] = issue
+        identifiers.add(identifier)
+    return issues
+
+
+def prerequisites(issue):
+    blockers = issue.get('blocked_by')
+    if issue.get('relations_complete') is not True or not isinstance(blockers, list):
+        raise ValueError(f"{issue['identifier']}: complete blocking relations required")
+    result = {canonical_uuid(key, 'blocker') for key in blockers}
+    if len(result) != len(blockers):
+        raise ValueError(f"{issue['identifier']}: repeated blocker")
+    return result
+
+
+def dependency_closure(issues, root):
+    chain, pending = {}, [(root, False)]
+    active = set()
+    while pending:
+        key, exiting = pending.pop()
+        if exiting:
+            active.remove(key)
+            continue
+        if key in active:
+            raise ValueError('cycle in Linear blocking relations')
+        if key in chain:
+            continue
+        if key not in issues:
+            raise ValueError(f'no live issue evidence for blocker {key}')
+        active.add(key)
+        chain[key] = prerequisites(issues[key])
+        pending.append((key, True))
+        pending.extend((blocker, False) for blocker in sorted(chain[key], reverse=True))
+    return chain
+
+
+def read_graph(repo, ref):
+    sha = COVERAGE['git'](repo, 'rev-parse', '--verify', f'{ref}^{{commit}}').strip()
+    read = COVERAGE['read_blob']
+    contents = read(repo, sha, 'orchestration/index.json')
+    if contents is None:
+        return sha, None
+    schema = COVERAGE['API']
+    index = json.loads(contents)
+    schema['check_schema'](index, json.loads(schema['INDEX_SCHEMA'].read_text()))
+    manifest = read(repo, sha, index['manifest'])
+    if manifest is None:
+        raise ValueError('published index points to a missing manifest')
+    return sha, schema['validate'](json.loads(manifest))
+
+
+def graph_requirements(graph, issue, blockers, issues):
+    if graph is None:
+        return []
+    nodes = {node['id']: node for node in graph['nodes']}
+    relevant = {node['id'] for node in nodes.values()
+                if node['kind'] == 'unit' and node['issue_ref'] == issue['id']}
+    projects = {p['key']: p for p in graph['projects']}
+    requirements = [f"{node_id}: {projects[nodes[node_id]['project']]['scope_source']}"
+                    for node_id in sorted(relevant)
+                    if projects[nodes[node_id]['project']]['authorization'] == 'draft']
+    for edge in graph['edges']:
+        if edge['to'] not in relevant:
+            continue
+        origin = nodes[edge['from']]
+        completion = issues.get(origin['issue_ref'], {}).get('completion', {})
+        mirrored = (edge['type'] == 'start_after' and origin['kind'] == 'unit' and
+                    edge['from_event'] == 'merge' and edge['to_event'] in ('plan', 'build') and
+                    origin['issue_ref'] in blockers and
+                    (completion.get('state') != 'SATISFIED' or completion.get('kind') == 'MERGED'))
+        if not mirrored:
+            requirements.append(f"{edge['from']}.{edge['from_event']} → "
+                                f"{edge['to']}.{edge['to_event']}: {edge['source']}")
+    return sorted(requirements)
+
+
+def audit(snapshot, repo, ref, transition):
+    checked_at = snapshot['checked_at']
+    GRAPH['utc'](checked_at)
+    issues = read_issues(snapshot)
+    sha, graph = read_graph(repo, ref)
+    selected = snapshot['selected']
+    if not isinstance(selected, list) or not selected or len(set(selected)) != len(selected):
+        raise ValueError('select one or more distinct issue UUIDs')
+    results = []
+    for key in selected:
+        issue = issues[canonical_uuid(key, 'selected issue')]
+        row = dict(issue_id=key, identifier=issue['identifier'], project_id=issue['project_id'])
+        try:
+            chain = dependency_closure(issues, key)
+            policy = issue['policy']
+            required_text(policy['source'], 'authoritative gate discovery')
+            if policy['state'] not in ('LINEAR', 'GRAPH_REQUIRED'):
+                raise ValueError('gate applicability is unknown')
+            requirements = graph_requirements(graph, issue, chain[key], issues)
+            if policy['state'] == 'GRAPH_REQUIRED':
+                requirements.append(policy['source'])
+            if requirements:
+                results.append(dict(row, state='GRAPH_REQUIRED', unmet=requirements))
+                continue
+
+            scope = issue['scope'][transition]
+            required_text(scope['source'], 'scope approval or decision')
+            required_text(scope['condition'], 'approved boundary and relevant phase conditions')
+            if scope['state'] not in ('SATISFIED', 'UNSATISFIED', 'UNKNOWN'):
+                raise ValueError('invalid scope observation')
+            unmet = [] if scope['state'] == 'SATISFIED' else [scope['source']]
+            facts = {}
+            for issue_id, blockers in sorted(chain.items()):
+                member = issues[issue_id]
+                if not isinstance(member['description'], str):
+                    raise ValueError(f"{member['identifier']}: full issue body required")
+                fact = {'project_id': member['project_id'], 'blocked_by': sorted(blockers),
+                        'description': GRAPH['approval_body'](member['description'])}
+                if issue_id != key:
+                    completion = member['completion']
+                    required_text(completion['source'], 'blocker completion evidence')
+                    if completion['state'] not in ('SATISFIED', 'UNSATISFIED', 'UNKNOWN'):
+                        raise ValueError('invalid completion observation')
+                    if completion['state'] != 'SATISFIED':
+                        unmet.append(f"{member['identifier']}: {completion['source']}")
+                    fact['completion'] = completion
+                facts[issue_id] = fact
+            # Exclude collection time, unrelated tickets, scope line-number movement
+            # and the selected ticket's own lifecycle status from plan binding.
+            results.append(dict(row, state='ELIGIBLE' if not unmet else 'BLOCKED', unmet=unmet,
+                                conditions_digest=digest({'issues': facts, 'scope': scope['condition']})))
+        except (KeyError, TypeError, ValueError) as error:
+            results.append(dict(row, state='UNKNOWN', unmet=[str(error)]))
+
+    return {'schema_version': 1, 'main_sha': sha, 'checked_at': checked_at,
+            'transition': transition, 'candidates': results}
+
+
+def render(snapshot):
+    issues = read_issues(snapshot)
+    edges = [(source, key) for key, issue in issues.items() for source in sorted(prerequisites(issue))]
+    if any(source not in issues for source, _ in edges):
+        raise ValueError('fetch the referenced Linear blockers before rendering')
+    names = {key: f'issue_{number}' for number, key in enumerate(issues)}
+    lines = ['flowchart LR']
+    for key, issue in issues.items():
+        title = ' '.join(required_text(issue['title'], 'issue title').split())
+        title = ''.join(f'#{ord(char)};' if char in '&"#<>`' else char for char in title)
+        lines.append(f'  {names[key]}["{issue["identifier"]} · {title}"]')
+    lines.extend(f'  {names[source]} --> {names[target]}' for source, target in edges)
+    return '\n'.join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest='mode', required=True)
+    check = modes.add_parser('check')
+    check.add_argument('--repo', required=True)
+    check.add_argument('--ref', required=True, help='freshly fetched canonical main')
+    check.add_argument('--transition', choices=('plan', 'build', 'merge'), required=True)
+    modes.add_parser('render').add_argument('snapshot', type=Path)
+    check.add_argument('snapshot', type=Path)
+    args = parser.parse_args()
+    try:
+        snapshot = json.loads(args.snapshot.read_text())
+        if args.mode == 'render':
+            print(render(snapshot))
+        else:
+            print(json.dumps(audit(snapshot, args.repo, args.ref, args.transition), indent=2))
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f'Linear evidence: {error}', file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

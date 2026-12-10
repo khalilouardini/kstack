@@ -245,19 +245,13 @@ its source pin records adoption provenance; supported schemas and a clean instal
 executable issue maps to one persistent session. `/next` reads indexed conditions
 and checks live evidence. `/wave` retains its current human plan checkpoint.
 
-Each project's Markdown graph must include all its Linear tickets on main.
-Linear-roadmap reports coverage gaps as maintenance warnings. Next/wave, dispatch,
-land and implementer review workflows verify selected work and its dependency
-closure; unrelated missing tickets do not freeze mapped candidates. At most three
-missing in-scope maintenance units may use a local reconciliation record containing
-main SHA, live issue evidence and exact delta. Scope/dependency/release/human-gate
-changes normally require reviewed publication; the explicit approved local graph
-path below validates its local source and retains the original authorizations.
-An explicit --accept-graph-update uses a validated reviewed pending graph for one
-invocation; build requires the flag again.
-Legacy graphs still need cited closure audits and reviewed mapping repairs.
-See the [canonical publication-gate contract](../tools/linear/linear-roadmap/references/publication-gate.md)
-in the physical kstack checkout for the exact reconciliation and pending-PR rules.
+Use [live Linear admission](../tools/linear/next/references/execution-admission.md)
+by default for next, wave, dispatch, land and implementer review. A roadmap
+mapping is needed only for applicable graph-backed conditions or an explicit
+graph source. Scope, approval and release gates still apply. Use
+`/issue-graph linear <project, milestone or issue>` to visualize blockers.
+For graph-backed work, the [publication gate](../tools/linear/linear-roadmap/references/publication-gate.md)
+defines coverage warnings, bounded repairs, and reviewed graph publication.
 
 Use `/linear-roadmap <project>` for local JSON, orchestration Markdown and scope
 updates; add `--publish` explicitly to open or update the graph PR. Updating the

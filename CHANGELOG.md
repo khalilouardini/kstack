@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Use live Linear blockers by default in `/next`, `/wave` and `/dispatch-implementation`, preserve approval and release gates, and render live dependencies with `/issue-graph linear`.
+
 `summarize-change` 0.4.0 uses an intent paragraph, a few main-change and eval
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.

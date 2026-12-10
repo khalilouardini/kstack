@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.13.0
+version: 0.13.1
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -15,29 +15,24 @@ disagreement blocks it, or the round budget runs out. Invoke as
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
-## Graph publication admission
+## Execution admission
 
 For Linear-linked implementation, follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root before implementer edits or merge work. Validate repeatable
---accept-graph-update PR values from this invocation and forward them explicitly
-into each review-comments/land invocation; those skills recheck candidate and
-closure eligibility. Unrelated project coverage gaps do not block mapped PR work.
-A missing maintenance unit may use bounded local reconciliation; carry the main
-SHA, full live evidence and exact delta into each implementation round and PR.
-Scope/dependency/release/human-gate changes require reviewed publication; unknown
-selected evidence blocks fixes. Read-only review remains allowed. Existing review
-and merge requirements hold; a graph-only repair uses the shared exception.
+`tools/linear/next/references/execution-admission.md` before implementer edits
+or merge work. Recheck live blockers, scope and applicable phase gates. Use
+existing graph admission for applicable graph gates, explicit graph sources,
+or graph-only repairs. Forward explicit flags to review-comments and land.
+Read-only review remains available.
 
-When invoked inside a wave, retain its explicit Run A candidate baseline.
-Refresh admission at the start of every review round and before implementer
-writes, including when main has not changed: Linear and human evidence can move
-independently. Compare the saved semantic digest pair when present, otherwise
-the original pair; a repair published on main uses its saved own-closure pair.
-Unrelated main movement permits continuing after ancestry, clean merge and
-unchanged-condition checks. Publication of the accepted graph on main removes
-that track's obsolete pending flag from composed commands. A new unreviewed
-pending head, real conflict or changed conditions stops the affected PR.
+Inside a wave, retain the exact approved plan and its Run A admission baseline.
+Refresh evidence at every review round and before implementer writes, even
+when main has not changed. For a Linear track compare its build
+`conditions_digest`; for a graph track retain the existing semantic/legacy
+digest comparison and the published-own-closure exception for a repair.
+A pending graph reaching main drops that track's obsolete flag. An unrelated
+main advance can proceed after verifying ancestry, clean merge and unchanged
+conditions. A changed gate, unknown evidence, conflict or unreviewed graph head
+stops the affected track. Recheck current merge gates before merging.
 
 Head observations are per round. The loop's own verified fix commits advance
 its expected head only after gates and a successful pre-push guard; they are

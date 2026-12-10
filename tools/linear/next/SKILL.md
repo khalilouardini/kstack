@@ -1,7 +1,7 @@
 ---
 name: next
-version: 0.11.2
-description: Read Linear and recommend one scoped issue, or a bounded parallel batch with --parallel and repeated --project. Verifies candidate scope and dependency closure; unrelated graph gaps are warnings. Explicit flags accept a reviewed pending PR or a local graph. Shared files warn; real dependencies constrain selection. Read-only. Use for "what should I work on next", "pick my next ticket", or "what can I run in parallel". (kstack)
+version: 0.11.3
+description: Read Linear and recommend one scoped issue, or a bounded parallel batch with --parallel and repeated --project. Verifies scope and live Linear blockers by default. Explicit flags accept a reviewed pending PR or a local graph. Shared files warn; real dependencies constrain selection. Read-only. Use for "what should I work on next", "pick my next ticket", or "what can I run in parallel". (kstack)
 ---
 
 # next — what to pick up now
@@ -221,30 +221,19 @@ than useless.
    A milestone reading 100% means its issues are closed, which is not the same
    claim. Never quote milestone progress as evidence that something works.
 
-## Published graph coverage — required for Linear projects
+## Execution admission
 
-Before ranking or emitting any kickoff, resolve the physical stack root and read
-`tools/linear/linear-roadmap/references/publication-gate.md` there. Follow its
-fresh main coverage audit and separate candidate/closure eligibility checks,
-including legacy projects with no index. Report coverage counts and missing keys
-as project warnings. Rank otherwise eligible mapped candidates despite unrelated
-missing tickets. Selected unmapped maintenance work may prepare the bounded local
-reconciliation artifact; cite main SHA, full live evidence and exact delta in its
-kickoff. Scope/dependency/release/human changes need reviewed publication. Unknown
-selected main/live/closure evidence fails closed; exclude that candidate, not all
-independently verified work in its project.
-
-Accept repeatable --accept-graph-update <PR#> with the contract's positive-number,
-OPEN/main-base, reviewed exact-head, indexed validation and selected-closure checks
-before selection; unrelated coverage omissions remain warnings. It is
-independent of --accept-overlap and waives only main publication. Read the
-validated pending PR graph for condition analysis when accepted; do not relax
-indexed validation or the gates below. Report the main SHA, coverage and accepted
-PR/head/digest and candidate audit path/digests; carry the local delta and forward
-current invocation flags into every kickoff, including dispatch --plan-only and
-wave. Prior flags or local audit records are not consent or fresh evidence.
+Follow [Execution admission from Linear](references/execution-admission.md)
+before ranking or emitting any kickoff. Use live native dependencies and
+approved scope for each candidate by default. A missing graph node or project
+coverage gap cannot block a candidate whose applicable gates are verified.
+Only for an applicable existing graph gate or an explicit graph source, apply
+the publication contract and the graph-specific analysis below. In parallel,
+include cross-project blockers in each candidate's closure and each pair check.
 
 ## Project orchestration records — read-only
+
+Read this section only for a candidate using graph admission.
 
 Use a detached, read-only graph checkout at the exact main SHA validated above,
 or the exact accepted graph PR head for that project. Call it `<graph-checkout>`;
