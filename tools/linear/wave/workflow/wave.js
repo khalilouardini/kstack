@@ -2118,14 +2118,19 @@ for (const number of parsedGraph.numbers) {
     return refuse(`${graphFlag} ${JSON.stringify(String(number))}: missing verified reviewed OPEN graph-update coverage`);
   graphUpdates.set(number,pr);
 }
-const publication={...args.graph_publication};
+const linearReports=args.linear_admission ?? [];
+if (!Array.isArray(linearReports)) return refuse('Linear admission: expected an array of reports');
+const linearPin=linearReports[0];
+const publication={...(args.graph_publication ?? (linearPin && {
+  main_sha:linearPin.main_sha,checked_at:linearPin.checked_at,projects:[]
+}))};
 delete publication.local_graph;
 const validUTC=value => typeof value==='string' &&
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace('.000Z','Z')===value.replace('.000Z','Z');
 if (!publication || !Array.isArray(publication.projects))
   return refuse('graph publication: project coverage evidence required; use an empty projects array for project-less work');
-if (publication.projects.length && (!/^[0-9a-f]{40}$/.test(publication.main_sha || '') ||
+if ((publication.projects.length || linearReports.length) && (!/^[0-9a-f]{40}$/.test(publication.main_sha || '') ||
     !validUTC(publication.checked_at) || !/^\d{4}-\d{2}-\d{2}$/.test(args.date || '') ||
     publication.checked_at.slice(0,10)!==args.date))
   return refuse('graph publication: fresh main and project coverage audit required for the invocation date');
@@ -2188,7 +2193,7 @@ const validAdmissionReports=(reports,pins,date,transition="build") => Array.isAr
 ) : [];
 // Incomplete unrelated reports and plan-only reports cannot shadow eligible builds.
 const validAdmissions=validAdmissionReports(admissions,publication,args.date);
-const candidateAdmission=(track,reports=validAdmissions,pins=publication,current=true,transition="build") => {
+const graphCandidate=(track,reports=validAdmissions,pins=publication,current=true,transition="build") => {
   if (track.project===null) return {exempt:true};
   if (!/^[0-9a-f]{40}$/.test(pins?.main_sha || '')) return null;
   const projects=Array.isArray(pins?.projects) ? pins.projects.filter(p=>
@@ -2218,9 +2223,46 @@ const candidateAdmission=(track,reports=validAdmissions,pins=publication,current
       (c.mode==='LOCAL_RECONCILIATION' && !report.delta.added_nodes.some(n=>n.id===c.node_id && n.issue_ref===c.issue_id))) return null;
   return {report,candidate:c};
 };
+const linearMatches=(reports,issue,transition)=>reports.flatMap(report=>
+  report?.transition===transition && Array.isArray(report.candidates)
+    ? report.candidates.filter(c=>c?.identifier===issue).map(candidate=>({report,candidate})) : []);
+const linearRefusal=(reports,t,transition='build')=>{
+  const matches=linearMatches(reports,t.issue_id,transition);
+  if (matches.length!==1) return 'no unambiguous Linear candidate audit';
+  const {candidate}=matches[0];
+  return `${candidate.state}: ${Array.isArray(candidate.unmet) && candidate.unmet.length ?
+    candidate.unmet.join('; ') : 'missing or mismatched admission evidence'}`;
+};
+// A live report for this issue is authoritative, even when it blocks.
+const candidateAdmission=(track,reports=validAdmissions,pins=publication,current=true,transition='build',
+    liveReports=linearReports,date=args.date)=>{
+  if (track.project===null && !liveReports.length)
+    return {exempt:true}; // legacy project-less run
+  const matches=linearMatches(liveReports,track.issue_id,transition);
+  if (!matches.length) return liveReports.length ? null : graphCandidate(track,reports,pins,current,transition);
+  if (matches.length!==1) return null;
+  const {report,candidate}=matches[0];
+  if (report.schema_version!==1 || report.main_sha!==pins?.main_sha ||
+      !validUTC(report.checked_at) || report.checked_at.slice(0,10)!==date ||
+      (pins?.checked_at && report.checked_at!==pins.checked_at) ||
+      candidate.project_id!==track.project || !projectUUID.test(candidate.issue_id || '') ||
+      !Array.isArray(candidate.unmet)) return null;
+  const graphRequested=(current && (Boolean(localIndex) ||
+    [...graphUpdates.values()].some(pr=>pr.project_ids.includes(track.project)))) ||
+    (pins.projects || []).some(p=>p.project_id===track.project &&
+      ['APPROVED_LOCAL','ACCEPTED_UPDATE'].includes(p.state));
+  if (candidate.state==='GRAPH_REQUIRED' || (candidate.state==='ELIGIBLE' && graphRequested))
+    return track.project===null ? null : graphCandidate(track,reports,pins,current,transition);
+  if (candidate.state!=='ELIGIBLE' || candidate.unmet.length || !shaDigest(candidate.conditions_digest)) return null;
+  return {report,candidate:{...candidate,mode:'LINEAR'}};
+};
 const candidateEligible=track => !!candidateAdmission(track);
 // Run A -> B1 and B1 -> B3 must preserve the same candidate conditions.
 const candidateChanges=(before,after) => {
+  if (before.mode==='LINEAR' || after.mode==='LINEAR')
+    return ['issue_id','project_id','mode','conditions_digest']
+      .map(field=>({field,prior:before[field],current:after[field]}))
+      .filter(c=>c.prior!==c.current);
   const publishedRepair=before.mode==='LOCAL_RECONCILIATION' && after.mode==='PUBLISHED';
   const comparisons=['issue_id','project_id','node_id'].map(field=>({field,prior:before[field],current:after[field]}));
   for (const field of ['closure_graph_digest','closure_evidence_digest']) {
@@ -2235,6 +2277,16 @@ const candidateChanges=(before,after) => {
 };
 const admissionEvidence='Graph admission evidence: '+JSON.stringify(admissions);
 const graphEvidence='Graph publication evidence: '+JSON.stringify(publication);
+const linearEvidencePrefix='Linear admission evidence: ';
+const linearEvidence=linearEvidencePrefix+JSON.stringify(linearReports);
+const linearContext=(transition,admission)=>`Read tools/linear/next/references/execution-admission.md from the physical stack root.
+Collect fresh
+Linear issue, blocker closure, scope and applicable approval/release evidence
+before any write. Selected audit: ${JSON.stringify(admission.candidate)}.
+Run linear-admission check --transition ${transition} against freshly fetched main.
+A new applicable gate, missing evidence or a changed approved conditions_digest
+stops this track. Recheck approval at the applicable phase.
+`;
 const projectEvidence=(pins,t)=>t ? {...pins,projects:pins.projects.filter(p=>p.project_id===t.project || p.project_name===t.project)} : pins;
 const admissionProjection=(report,t)=>{
   if (!report || !t) return report;
@@ -2248,7 +2300,7 @@ const admissionProjection=(report,t)=>{
     events:(report.evidence?.request?.events || []).filter(e=>closure.has(e.node_id)),delta:report.delta,
     note:'Context projection only; full unedited report is retained in the wave audit. Recollect full live evidence before writes.'};
 };
-const graphContext=(t=null,transition='build')=>`${localIndex ? `Explicit local graph approval from THIS invocation: ${JSON.stringify(graphFlags)}.
+const existingGraphContext=(t=null,transition='build')=>`${localIndex ? `Explicit local graph approval from THIS invocation: ${JSON.stringify(graphFlags)}.
 Use only this owning local index/manifest: ${JSON.stringify(localPins)}. Re-run indexed
 validation, local coverage and graph-admission --local-index ${localIndex} --main-ref <fresh main>
 before every transition. Use the saved local scope snapshots for Run A comparison;
@@ -2292,6 +2344,18 @@ and the exact local delta against fresh main/live issue evidence at every transi
 other scope, dependency and approval gates still apply. Record these SHA pins in
 plan risks and execution evidence. Project-less tracks are exempt.\n`;
 
+const graphContext=(t=null,transition='build')=>{
+  if (!t) return linearReports.length ?
+    `Use live Linear blockers by default under the shared execution admission contract.
+Use the graph publication procedure only for candidates with an applicable
+existing graph gate or an explicit graph source.
+` : existingGraphContext();
+  const admission=candidateAdmission(t,validAdmissionReports(admissions,publication,args.date,transition),
+    publication,true,transition);
+  return admission?.candidate?.mode==='LINEAR' ? linearContext(transition,admission) :
+    existingGraphContext(t,transition);
+};
+
 const graphPrompt=graphContext();
 if (args.stage === 'plan') {
   const v2=args.selection_version!==1;
@@ -2305,7 +2369,7 @@ if (args.stage === 'plan') {
       if (snapshot?.requested!==Number(raw) || snapshot.limit!==(cfg.selection_limit ?? 12) ||
           JSON.stringify(snapshot.command)!==JSON.stringify(tokens) ||
           snapshot.main_sha!==publication.main_sha || snapshot.checked_at!==publication.checked_at)
-        throw new Error('assessment must match invocation count, limit, tokens and fresh publication pins');
+        throw new Error('assessment must match invocation count, limit, tokens and fresh admission pins');
       assessment=selectCandidates(snapshot);
     } catch(error) { return refuse(String(error.message)); }
   }
@@ -2342,13 +2406,14 @@ an ELIGIBLE graph result as plan approval or semantic scope authorization.` :
 Return all implementation-eligible tracks, sequenced and already_active entries. TRACK branch/worktree are
 proposals only. Select no more than requested; explicitly report every excluded issue.
 Set each TRACK.project to the issue's Linear project_id copied verbatim from
-${JSON.stringify(publication.projects.map(p=>p.project_id))}, or null when the issue has no
+${JSON.stringify([...new Set([...publication.projects.map(p=>p.project_id),
+  ...linearReports.flatMap(r=>Array.isArray(r?.candidates) ? r.candidates.map(c=>c?.project_id) : []).filter(Boolean)])])}, or null when the issue has no
 Linear project. Never a project name, never a name with the UUID appended:
 the script compares the string exactly and stops the run on any other value.`, schemas.SELECT, 'Select');
   const record = {state:'STOPPED', run_id:args.run_id, wave_id:args.wave_id,
     tracks:selected?.tracks || [], plans:[], contract:null, literals:[],
     sequenced:selected?.sequenced || [], already_active:selected?.already_active || [],
-    build_command:null, stop_reason:null, evidence:[graphEvidence,admissionEvidence]};
+    build_command:null, stop_reason:null, evidence:[graphEvidence,admissionEvidence,...(linearReports.length ? [linearEvidence] : [])]};
   if (!selected) { record.stop_reason='A1 returned no record'; record.evidence.push(record.stop_reason); return record; }
   const planning=v2 ? selected.planning_tracks : [];
   if (v2) {
@@ -2372,9 +2437,14 @@ the script compares the string exactly and stops the run on any other value.`, s
   for (const id of [...selected.sequenced, ...selected.already_active]) log(`A1 skipped: ${id}`);
   if (!selected.tracks.length && !planning.length) { record.state='EMPTY'; return record; }
   if (selected.tracks.some(t=>!candidateEligible(t))) {
-    record.stop_reason='graph publication: a selected track has no unambiguous eligible candidate audit';
+    record.stop_reason=(linearReports.length ? 'Linear or graph admission' : 'graph publication')+
+      ': a selected track has no unambiguous eligible candidate audit';
     record.evidence.push(record.stop_reason);
     for (const t of selected.tracks.filter(t=>!candidateEligible(t))) {
+      if (linearReports.length) {
+        record.evidence.push(`${t.issue_id}: ${linearRefusal(linearReports,t)}`);
+        continue;
+      }
       const n=publication.projects.filter(p=>p.project_id===t.project || p.project_name===t.project).length;
       record.evidence.push(`${t.issue_id}: TRACK.project ${JSON.stringify(t.project)} matches ${n} of ${publication.projects.length} graph publication projects`+
         (n===1 ? '; no single ELIGIBLE build candidate' : ''));
@@ -2396,7 +2466,8 @@ config keys, paths, marker comments. Return literals with files, participating i
       record.evidence.push('A2 found shared literals',JSON.stringify(scan.literals));
       log(record.stop_reason); return record;
     }
-    record.contract=await call('A3 contract', `${graphPrompt}${read(args.paths.wave, 'contract preparation only')}
+    const contractAdmission=linearReports.length ? selected.tracks.map(t=>graphContext(t)).join('\n') : graphPrompt;
+    record.contract=await call('A3 contract', `${contractAdmission}${read(args.paths.wave, 'contract preparation only')}
 ${read(args.paths.land, 'headless land returns STOPPED instead of waiting')}
 In its own dedicated branch and worktree, write ${cfg.contract_dir}/${args.wave_id}.json
 as the JSON list of {literal, files} from ${JSON.stringify(scan.literals)} plus a
@@ -2443,7 +2514,6 @@ No intersection means no overlap risk or rebase instruction for this track.
 ` : '';
     const planningOnly=planning.some(x=>x.issue_id===t.issue_id);
     const stagePrompt=planningOnly ? `Planning-only lane: use PLAN transition admission, not build admission.
-Full plan admission observations: ${JSON.stringify(validAdmissionReports(admissions,publication,args.date,'plan').map(r=>admissionProjection(r,t)).filter(Boolean))}.
 Produce a read-only plan or decision brief; retain every unmet build condition.
 This track cannot enter this wave's build approval; a fresh selection is required.\n` : '';
     const integrationPrompt=v2 ? `Selection warnings and constraints for this track:
@@ -2526,14 +2596,32 @@ const priorDate=validUTC(priorPublication?.checked_at) ? priorPublication.checke
 const validPriorAdmissions=validAdmissionReports(priorAdmissions,priorPublication,priorDate);
 const priorGraphEvidence='Run A graph publication evidence: '+JSON.stringify(priorPublication);
 const priorAdmissionEvidence='Run A graph admission evidence: '+JSON.stringify(priorAdmissions);
-const auditTrail=[graphEvidence,admissionEvidence,priorGraphEvidence,priorAdmissionEvidence];
-const approvedGraphPrompt=t => t.project===null ? '' : `Run A approved observations for ${t.issue_id}: ${JSON.stringify({
-  publication:projectEvidence(priorPublication,t),admission:admissionProjection(candidateAdmission(t,validPriorAdmissions,priorPublication,false)?.report,t)})}.
+let priorLinear;
+try {
+  const saved=a.evidence?.find(e=>e.startsWith(linearEvidencePrefix));
+  priorLinear=saved ? JSON.parse(saved.slice(linearEvidencePrefix.length)) : [];
+  if (!Array.isArray(priorLinear)) throw new Error('invalid Linear reports');
+} catch { return refuse('Linear admission: invalid Run A evidence'); }
+const auditTrail=[graphEvidence,admissionEvidence,linearEvidence,priorGraphEvidence,priorAdmissionEvidence,
+  'Run A '+linearEvidencePrefix+JSON.stringify(priorLinear)];
+const priorAdmission=t=>candidateAdmission(t,validPriorAdmissions,priorPublication,false,'build',priorLinear,priorDate);
+const approvedGraphPrompt=t => {
+  const prior=priorAdmission(t);
+  if (prior?.exempt) return '';
+  if (prior?.candidate.mode==='LINEAR')
+    return `Run A approved observations for ${t.issue_id}: ${JSON.stringify(prior.candidate)}.
+Recheck the live blocker closure and the full relevant scope and gate sources.
+Compare conditions_digest against the approved plan. Verify Run A main
+${prior.report.main_sha} is an ancestor of current main before any write.
+`;
+  return `Run A approved observations for ${t.issue_id}: ${JSON.stringify({
+  publication:projectEvidence(priorPublication,t),admission:admissionProjection(prior?.report,t)})}.
 Run A pinned main ${priorPublication.main_sha}; Run B validated main ${publication.main_sha}.
 Verify ${priorPublication.main_sha} is an ancestor of the fetched ${args.default_branch};
 if not, return STOPPED before any write. Diff the cited scope sources at the saved
 and fresh graph SHAs (or saved/fresh local scope snapshots) and recheck their full relevant sections, including exclusions.
 Exact quote equality alone does not prove scope applicability.\n`;
+};
 const preflightStops=new Map();
 const buildAdmissions=new Map();
 for (const t of approved) {
@@ -2547,25 +2635,29 @@ for (const t of approved) {
       (r.state==='ABSENT' && r.result!==null))
     preflightStops.set(t.issue_id,`Recovery: ${t.issue_id} needs a fresh verified branch/worktree and existing-PR lookup`);
 }
-for (const t of approved.filter(t=>t.project!==null)) {
-  const prior=candidateAdmission(t,validPriorAdmissions,priorPublication,false);
+for (const t of approved) {
+  const prior=priorAdmission(t);
+  if (prior?.exempt && t.project===null && !linearReports.length) continue;
   // Display names may change between runs; the approved canonical project ID
   // binds the current audit without allowing an issue to change projects.
-  const current=candidateAdmission(prior ? {...t,project:prior.candidate.project_id} : t);
-  if (current) buildAdmissions.set(t.issue_id,current);
-  if (!current || !prior)
-    preflightStops.set(t.issue_id,`graph publication/admission: ${t.issue_id} has no unambiguous eligible candidate audit for both runs; repeat condition analysis and plan approval`);
-  else {
+  const current=candidateAdmission(prior?.candidate ? {...t,project:prior.candidate.project_id} : t);
+  if (current?.candidate) buildAdmissions.set(t.issue_id,current);
+  if (!current?.candidate || !prior?.candidate) {
+    const reason=linearReports.length ?
+      `Linear or graph admission: ${t.issue_id}: ${!current?.candidate ? linearRefusal(linearReports,t) : 'missing Run A admission'}` :
+      `graph publication/admission: ${t.issue_id} has no unambiguous eligible candidate audit for both runs`;
+    preflightStops.set(t.issue_id,reason+'; repeat condition analysis and verify plan approval');
+  } else {
     const changed=candidateChanges(prior.candidate,current.candidate);
-    if (changed.length) preflightStops.set(t.issue_id,`graph admission: ${t.issue_id} changed since Run A; ${JSON.stringify({
+    if (changed.length) preflightStops.set(t.issue_id,`${prior.candidate.mode==='LINEAR' ? 'Linear' : 'graph'} admission: ${t.issue_id} changed since Run A; ${JSON.stringify({
       prior:{main_sha:prior.report.main_sha,graph_sha:prior.report.graph_sha},
       current:{main_sha:current.report.main_sha,graph_sha:current.report.graph_sha},
       comparisons:changed})}; repeat reconciliation and plan approval`);
   }
 }
 if (approved.every(t=>preflightStops.has(t.issue_id))) return refuse([...preflightStops.values()].join('; '),auditTrail);
-const mainMoved=approved.some(t=>t.project!==null && !preflightStops.has(t.issue_id)) && priorPublication.main_sha!==publication.main_sha;
-const mainMove=mainMoved ? `Main moved since Run A: ${priorPublication.main_sha} -> ${publication.main_sha}; approved candidate graph and closure digests unchanged` : null;
+const mainMoved=approved.some(t=>buildAdmissions.has(t.issue_id) && !preflightStops.has(t.issue_id)) && priorPublication.main_sha!==publication.main_sha;
+const mainMove=mainMoved ? `Main moved since Run A: ${priorPublication.main_sha} -> ${publication.main_sha}; approved candidate condition digests unchanged` : null;
 const report={state:'COMPLETE',run_ids:[a.run_id,args.run_id],wave_id:a.wave_id,
   approved:ids,tracks:[],seam_check:{state:'NOT_RUN',table:[],reason:'A2 found no shared literals'},
   open_questions:[],unverified_questions:[],stop_reason:null,evidence:[...auditTrail,...(mainMove ? [mainMove] : [])]};
@@ -2672,8 +2764,9 @@ const finalReviewFailure=(review,r,finding)=>review?{
 // the script proceeds only if Run B's main is an ancestor, the PR head merges cleanly
 // and a fresh build admission at live main preserves this candidate's conditions.
 const readmit=async (t,r) => {
-  if (t.project===null) return {prompt:'',flags:[]};
   const current=buildAdmissions.get(t.issue_id);
+  if (t.project===null && !current) return {prompt:'',flags:[]};
+  const isLinear=current.candidate.mode==='LINEAR';
   const project=publication.projects.find(p=>p.project_id===current.candidate.project_id);
   const obs=await call(`B3 admission ${t.issue_id}`, `${graphContext(t)}${approvedGraphPrompt(t)}${read(args.paths.wave, 'B3 admission only: read-only observation; never review, fix, push, comment or write the tracker')}
 B3 admission for ${t.issue_id}, PR ${r.pr}, worktree ${t.worktree}. Fetch literal main and record
@@ -2682,7 +2775,8 @@ Always refresh full live Linear closure evidence, even when main is unchanged.
 Record exact exit codes: git -C ${t.worktree} merge-base --is-ancestor ${publication.main_sha} <live main>
 as ancestor_exit, and git -C ${t.worktree} merge-tree --write-tree <live main> <PR head>
 as merge_tree_exit. Record the actual PR head as head_sha.
-${localIndex ? `For the explicitly approved local graph, re-read its canonical owner index/manifest
+${isLinear ? `Run linear-admission check --transition build for this exact issue
+against live main. Re-read all blockers, scope and gate evidence.` : localIndex ? `For the explicitly approved local graph, re-read its canonical owner index/manifest
 and require the same local pins. Run graph-admission --local-index ${localIndex}
 --main-ref <live main> with fresh full closure evidence and scope snapshots.
 Never switch this local source to main or to a graph PR.` : `For this track's accepted graph PR, re-read its state. If MERGED, audit the graph
@@ -2691,10 +2785,11 @@ reviewed exact head before using it as --ref with --main-ref <live main>. A CLOS
 unmerged graph, or an unreviewed new graph head, stops only this track.
 A published graph uses graph-admission --ref <live main>; a pending graph uses
 graph-admission --ref <resolved graph SHA> --main-ref <live main>.`}
-Follow the publication gate with fresh full issue bodies, relations, scope sections
+${isLinear ? 'Run B candidate: '+JSON.stringify(current.candidate) :
+`Follow the publication gate with fresh full issue bodies, relations, scope sections
 and event observations. For a local repair reconstruct its recorded delta; if now
 published, audit its own closure without the temporary overlay.
-Run B candidate context: ${JSON.stringify(admissionProjection(current.report,t))}.
+Run B candidate context: ${JSON.stringify(admissionProjection(current.report,t))}.`}
 Return the helper's complete JSON output, unedited, as admission_report; never
 copy digests from Run B. No null freshness evidence on an unchanged main.
 Return STOPPED with evidence when a command or evidence is unavailable.`, schemas.READMISSION, 'Review');
@@ -2712,6 +2807,24 @@ Return STOPPED with evidence when a command or evidence is unavailable.`, schema
   if (obs.merge_tree_exit!==0 || !/^[0-9a-f]{40}$/.test(obs.head_sha || '')) return stop('PR head does not merge cleanly with live main');
   let fresh=null;
   try { fresh=JSON.parse(obs.admission_report); } catch { fresh=null; }
+  const timely=report=>report && validUTC(report.checked_at) &&
+    Date.parse(report.checked_at)>=Date.parse(publication.checked_at) &&
+    Date.parse(report.checked_at)<=Date.parse(obs.checked_at) &&
+    Date.parse(obs.checked_at)-Date.parse(report.checked_at)<=3600000;
+  if (isLinear) {
+    const freshPins={main_sha:obs.main_sha,projects:[]};
+    const now=candidateAdmission({...t,project:current.candidate.project_id},[],freshPins,true,'build',[fresh],obs.checked_at.slice(0,10));
+    if (!now?.candidate || !timely(now.report))
+      return stop('has no eligible Linear admission at live main: '+linearRefusal([fresh],t));
+    const changed=candidateChanges(current.candidate,now.candidate);
+    if (changed.length) return stop('closure changed: '+JSON.stringify(changed));
+    const evidence=`B3 admission ${t.issue_id}: live main ${obs.main_sha}; clean merge of ${obs.head_sha} and Linear conditions unchanged`;
+    return {flags:[],evidence,auditEvidence,prompt:`${evidence}. Use this fresh Linear audit:
+${JSON.stringify(now.candidate)}. Compare it with Run A and refresh admission
+at the start of every review round and before implementer writes.
+Preserve pr-loop's head and pre-push guards.
+`};
+  }
   // Publication on main supersedes a pending source; the unit's conditions still
   // have to match. Pending sources remain pinned to their reviewed exact head.
   const published=fresh?.graph_sha===obs.main_sha;
@@ -2722,10 +2835,8 @@ Return STOPPED with evidence when a command or evidence is unavailable.`, schema
   const livePins={...publication,main_sha:obs.main_sha,checked_at:obs.checked_at,
     projects:publication.projects.map(p=>p.project_id===project.project_id?liveProject:p)};
   const now=candidateAdmission({...t,project:current.candidate.project_id},
-    validAdmissionReports([fresh],livePins,obs.checked_at.slice(0,10)),livePins);
-  if (!now || Date.parse(now.report.checked_at)<Date.parse(publication.checked_at) ||
-      Date.parse(now.report.checked_at)>Date.parse(obs.checked_at) ||
-      Date.parse(obs.checked_at)-Date.parse(now.report.checked_at)>3600000)
+    validAdmissionReports([fresh],livePins,obs.checked_at.slice(0,10)),livePins,true,'build',[],obs.checked_at.slice(0,10));
+  if (!now || !timely(now.report))
     return stop('has no eligible build admission at live main');
   const changed=candidateChanges(current.candidate,now.candidate);
   if (changed.length) return stop('closure changed: '+JSON.stringify(changed));

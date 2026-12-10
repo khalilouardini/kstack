@@ -1,6 +1,6 @@
 ---
 name: wave
-version: 0.12.1
+version: 0.12.2
 description: Run one independent Linear batch through a Claude Code Workflow graph, with human plan approval and merge checkpoints. Use when asked to "run one wave", "plan a Linear batch", "build the approved wave", or "/wave plan|build". (kstack)
 ---
 
@@ -30,27 +30,21 @@ selected batch; technical dependencies remain constraints. Plan and build accept
 repeatable --accept-graph-update or one --local-graph under
 the shared contract below. Build accepts `--approve` and graph source flags; `--accept-overlap` on build is an unknown flag and must be rejected.
 
-## Published graph admission
+## Execution admission
 
-Before Workflow starts, follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Report project coverage warnings and require fresh candidate/closure
-admission for every selected/approved track before contract/worktree/tracker writes.
-Unrelated additions do not freeze mapped work. Bounded local maintenance repairs
-need no preliminary graph PR; retain their main SHA, full live evidence and exact
-delta. Semantic scope/dependency/release/human changes require reviewed publication.
-Only explicit --accept-graph-update can use a verified reviewed pending graph.
-Revalidate at A1, before A3/A4 writes, B1 implementation and B3 implementer fixes;
-Run A observations and --approve do not supply fresh evidence or a bypass.
+Follow the shared `tools/linear/next/references/execution-admission.md` before
+Workflow. Live Linear dependencies are the default for planning, dispatch and
+build. Collect fresh evidence for selected candidates and their prerequisites,
+including cross-project blockers. Use graph admission only where an applicable
+condition requires it or the user explicitly selects a graph source. Read the
+graph publication contract for those tracks and for existing graph-backed
+approvals. A missing graph mapping for ordinary work is not a blocker.
 
-The wave's membership is fixed by Run A and the human-approved subset. Roadmap
-refreshes and newly created or closed tickets do not add tracks or cancel this
-wave. Compare each mapped track's `closure_graph_digest` and
-`closure_evidence_digest` after refreshing evidence; a different main SHA or full
-graph digest alone does not invalidate its approval. Changed relevant conditions
-or missing evidence stop that track; independently verified siblings continue.
-Future merge gates stay in the comparison and are enforced at merge. Release
-evidence is rechecked at release; project membership alone is no start condition.
+Run A fixes wave membership and records candidate conditions with the exact
+plans. Before dispatch writes, B1 and B3, refresh evidence and stop any track
+whose conditions or approval changed. Unrelated new tickets never cancel or
+join an existing wave. Keep the shared agreement, plan approval, review, seam,
+human merge and release requirements.
 
 ## Explicit local graph source
 
@@ -166,8 +160,8 @@ N, command tokens, `wave.selection_limit` (default 12), main SHA and observation
 time to this invocation. A1 must return the helper's exact build and planning
 membership. Retain every outcome, warning and unfilled-slot explanation.
 
-Planning-only candidates require plan-transition graph reports and live plan
-admission; build tracks still require build reports. Dispatch planning-only work
+Planning-only candidates require plan-transition admission reports. Build
+tracks require build-transition reports. Dispatch planning-only work
 in a separate lane, with no code edits or build command. Version 2 Run A records
 keep these plans outside `--approve all`; later build eligibility requires fresh
 selection and approval. Legacy Run A records retain their old membership.
@@ -186,7 +180,7 @@ selection and approval. Legacy Run A records retain their old membership.
    nonpositive N, absent build approval, or an approval list containing unknown/stopped issues. N defaults
    to `/next`'s documented 3; announce the resolved count. Resolve repo root and
    fetched default branch for implementation; use its remote-tracking ref.
-   Graph admission independently audits literal main under the shared contract;
+   Execution admission independently verifies literal main under the shared contract;
    a moved SHA triggers a fresh audit, not automatic wave cancellation.
 2. Read `tools/linear/wave/references/records.md`. Resolve the physical installed
    skill directory with `cd <installed-wave-directory> && pwd -P`, then its stack
@@ -231,57 +225,35 @@ selection and approval. Legacy Run A records retain their old membership.
    stop that track with the exact reason; do not label them ABSENT. The script
    reuses a verified PR_OPEN result and skips B1. This works on an ordinary build
    retry without a special resume flag. Do not infer new implementation approval.
-5. For both stages, obtain fresh `graph_publication` evidence and any
-   `accepted_graph_updates` snapshots or `approved_local_graph` observations under
-   the shared publication contract. Local mode uses complete live candidate/closure
-   evidence against the pinned owner files and preserves local scope snapshots.
-   For plan preserve graph flag/value tokens in `selection`; for build populate
-   `graph_update_flags` only from the human's current build invocation. Reject
-   malformed/missing values and unreviewed/invalid PR graphs before Workflow;
-   unrelated PR coverage gaps stay warnings. In plan, reject known missing or
-   blocked selected closure evidence before Workflow; if A1 nevertheless returns
-   an invalid selected track, stop the planning invocation before A3 writes.
-   In build, missing or blocked closure evidence stops only that approved track,
-   preserving independently audited siblings.
-   Supply full `graph_admission` helper reports for candidate groups. Evaluate
-   each selected/approved issue's ELIGIBLE build state and relevant closure;
-   UPDATE_REQUIRED is a warning, never project-wide exclusion. Project-less tracks
-   remain exempt. Require valid UTC checked_at on args.date. Carry main/graph SHA,
-   full admission evidence, exact local delta and digests into the existing
-   record.evidence array. Ticket nodes receive a clearly marked projection of
-   their candidate and closure, with source pins and fresh-read requirements;
-   the projection is not a complete helper report. Moved pins require fresh audits and changed
-   relevant conditions stop only affected build tracks. Planning nodes stop the
-   planning invocation when conditions change before contract publication.
-   Build tracks in both runs match validated build-transition reports; the separate
-   planning lane matches plan-transition reports. Run B
-   validates stored reports using Run A's publication SHA/date, then compares
-   each candidate's graph and factual closure digests before implementation.
-   Prefer `semantic_closure_graph_digest` and `semantic_closure_evidence_digest`
-   when the saved candidate contains them; current semantic evidence is then
-   mandatory. Older checkpoints retain their original digest comparison and do
-   not become invalid solely because kstack upgraded. For repair publication,
-   use the corresponding saved `semantic_published_closure_*` pair when present.
-   When a local repair becomes published, compare its saved
-   `published_closure_graph_digest` and `published_closure_evidence_digest` with
-   the fresh published candidate digests. These describe the repair's own
-   closure, excluding its temporary origin audit. Both saved digests must be
-   valid and equal; a missing digest requires a new plan audit for that track.
-   Same-mode local audits still compare full origin closures; reverse mode
-   transitions require a new plan. An accepted graph reaching main is permitted
-   with fresh evidence. Pending graphs still require this invocation's explicit
-   flags and exact-head review. Unrelated graph changes never veto siblings.
-   B1 and B3 receive each track's explicit Run A baseline, main/graph pins and
-   both candidate digests. B1 verifies Run A's main is an ancestor of fetched
-   main; unchanged candidate conditions permit a merged contract or unrelated
-   main commit. Preserve both runs' observations and changed field values in
-   stop evidence. Re-read full relevant scope sections, including exclusions;
-   matching citation text alone does not establish scope applicability.
-   Full rationales and source explanations remain in the evidence; prose rewording
-   and changed coverage counts alone do not invalidate plans.
-   A3 rechecks before contract publication; pass the same explicit
-   graph flags to composed land, dispatch, review-comments and B3 pr-loop invocations. These
-   fields are transient args, not extra RUN_A/WAVE_REPORT schema keys.
+5. For both stages, collect fresh admission reports for the candidate and
+   phase being evaluated. Pass the helper’s unedited results as
+   `linear_admission` (an array). Build candidates need a `build` report;
+   planning-only candidates need a `plan` report. The reports share the
+   selection snapshot’s main SHA and UTC observation time. For a graph-backed
+   candidate, additionally supply the existing `graph_publication`,
+   `graph_admission` and any `accepted_graph_updates` or `approved_local_graph`
+   evidence under the publication contract. Keep the saved source of a graph-backed
+   approval for its run; when using mixed-mode inputs, mark those tracks as
+   GRAPH_REQUIRED in the Linear report. Omit graph evidence for wholly
+   Linear selections. Graph flag/value tokens in `selection` or
+   `graph_update_flags` come from this invocation only.
+
+   The runtime checks selected membership and eligibility. Reject a missing
+   selected audit before any planning writes. Missing or blocked build evidence
+   stops only the affected approved track. Before any A3 or A4 write, refresh
+   the applicable gate, including Linear evidence. Preserve the same approved
+   plan and compare Run A's `conditions_digest` for Linear tracks. For
+   graph-backed tracks compare the saved semantic closure digest pair when
+   present, otherwise the legacy pair. For a repair published on main use the
+   corresponding saved published-own-closure digests. A source change other
+   than the existing graph publication transition requires a new plan.
+
+   B1 verifies Run A main ancestry, live blockers and the approval conditions.
+   Keep the full relevant scope and exclusion sources. Unrelated main movement
+   or ticket changes do not invalidate a plan. Record original and refreshed
+   evidence and explain any stop. The caller passes only this invocation's
+   explicit graph flags to composed land, dispatch, review-comments and
+   pr-loop. These transient arguments add no RUN_A/WAVE_REPORT schema keys.
 6. Call the Workflow tool with `scriptPath` equal to the physical
    `workflow/wave.js` inside the resolved wave directory and the JSON `args`.
    Whether paths outside the session directory work through an installed symlink
@@ -345,10 +317,10 @@ B3 reads `tools/github/pr-loop/SKILL.md` top to bottom with the round cap and
 parses its existing verdict report. Legacy B3 uses a rolling queue bounded by
 review concurrency. Streaming starts each ticket's B3 as soon as its B1 opens
 a PR, forwarding separate paid-review and local-test permits.
-Before every project-linked track's pr-loop, a read-only B3 admission node returns
+Before each Linear track's pr-loop, a read-only B3 admission node returns
 READMISSION with fresh full Linear and scope evidence, even if main did not move.
 Always verify main ancestry, merge-tree against the actual PR head, and a fresh
-build-transition graph-admission report. Reports must be no later than the
+build-transition report from the applicable admission helper. Reports must be no later than the
 observation, no older than one hour and no earlier than Run B's audit. Preserve
 canonical identity and the selected candidate's digests. An accepted graph PR
 that reached main is audited on main; remove its obsolete flag from composed
@@ -361,8 +333,8 @@ admission at every round and before fixes. Unrelated main movement permits
 continuing after fresh ancestry, merge and condition checks. The loop's own
 verified fix commits advance its expected head after guarded pushes; foreign
 head changes still stop. These per-round observations are prompt-level, while
-the B3 entry comparison is checked by the script. Project-less tracks remain
-exempt from graph admission. Do not use Workflow worktree isolation: it would
+the B3 entry comparison is checked by the script. Only legacy project-less
+records retain their prior exemption. Do not use Workflow worktree isolation: it would
 lose dispatch context.
 
 After every review loop completes, B4 reads actual remote heads, same-head
@@ -429,7 +401,7 @@ excluded-candidate overlap reports, including EMPTY runs; say so explicitly.
 Direct `/next` and Codex's A1-only output retain those reports.
 With N=3, Run A normally uses 6 agents (3+N with contract), or 5 without A3;
 Run B uses 11 (3N+2 with B2 and B4), or 10 without B2: one B1, one B3 admission and one B3
-review per project-linked track. Project-less tracks have no admission node.
+review per Linear track. Legacy project-less records have no admission node.
 One final B4 node is included. Recovered PRs omit their B1 nodes.
 Counts are before stopped-track reductions.
 Local graphs skip A3 but still run B2 when shared literals exist.

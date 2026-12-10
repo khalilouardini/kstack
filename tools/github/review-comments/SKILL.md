@@ -1,6 +1,6 @@
 ---
 name: review-comments
-version: 0.7.1
+version: 0.7.2
 description: Find unanswered PR feedback, make the warranted code fixes, and reply under the configured implementer identity using a per-command token that never switches global gh state. Use when asked to "answer the review comments", "reply to the review", "address the PR feedback", or "/review-comments [PR#]". (kstack)
 ---
 
@@ -14,18 +14,14 @@ under the project's implementer identity. Invoke as `/review-comments [PR#] [--i
 to the current branch's PR). Not for initiating reviews, resolving threads, or
 changing PR state — see "What this skill is NOT for".
 
-## Graph publication before implementation fixes
+## Execution admission before implementation fixes
 
-For feedback on Linear-linked implementation, before edits/commits/pushes follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Audit the PR's selected units and relevant dependency closure against
-fresh main/live sources before fixes. Unrelated missing tickets remain coverage
-warnings. Bounded local maintenance reconciliation is allowed with main SHA,
-live evidence and exact delta retained in the PR; scope/dependency/release/human
-changes require reviewed publication or an explicitly accepted reviewed graph PR.
-Read-only feedback lookup remains allowed. Carry the audit and explicit flags
-into land; every transition refreshes evidence, with no inherited bypass.
-
+For Linear-linked fixes, follow
+`tools/linear/next/references/execution-admission.md` before edits, commits and
+pushes. Recheck live blockers and scope; compare the approved build conditions
+when a wave supplied them. Use graph admission when an applicable graph gate
+or explicit source requires it. Carry current evidence and explicit flags into
+land. Read-only feedback lookup remains available.
 
 Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
 procedure. It replaces graph publication with fresh local indexed validation and

@@ -1,5 +1,17 @@
 [
   {
+    "number": "linear-1",
+    "name": "Linear plan, build and review require no graph"
+  },
+  {
+    "number": "linear-2",
+    "name": "live blockers isolate tracks while graph gates remain enforced"
+  },
+  {
+    "number": "linear-3",
+    "name": "Linear evidence is rechecked before review"
+  },
+  {
     "number": 30,
     "name": "unrelated roadmap and main changes preserve approved wave"
   },

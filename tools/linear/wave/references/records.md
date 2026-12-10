@@ -28,7 +28,7 @@ by explicit issue ID. PLANNING_ONLY has no build command. Legacy records without
 schema_version keep their original strict membership. PLAN.worktree must match
 the recovered TRACK.worktree in either lane.
 TRACK.project (and each SELECT.tracks[].project) is the issue's Linear project
-UUID, copied verbatim from one `graph_publication.projects[].project_id`, or
+UUID, copied verbatim from its Linear or graph admission report, or
 null when the issue has no Linear project. It is never a project name and never
 a name with the UUID appended, such as `"MVP 2.1 (1fea30c2-…)"`: the script
 compares the string exactly, so any other value matches no publication project
@@ -40,9 +40,10 @@ evidence per plan.
 Run ids are caller-supplied Workflow invocation ids; the tool's actual run id is
 attached by the invoking skill after return if the tool allocates it itself.
 
-RUN_A.evidence retains full graph publication/admission observations. A build
-matches each approved unit's `closure_graph_digest` and `closure_evidence_digest`
-against fresh reports, rather than requiring unchanged main/full-graph revisions.
+RUN_A.evidence retains the applicable Linear and graph admission reports.
+Build compares each approved Linear candidate’s `conditions_digest` against its
+fresh report. Graph-backed candidates retain the existing graph/evidence
+digest comparison.
 Wave membership is fixed by RUN_A; unrelated additions never enroll new tracks.
 A changed or unauditable track produces a STOPPED TRACK_RESULT while independent
 siblings continue. If all approved tracks fail admission, return a STOPPED report.

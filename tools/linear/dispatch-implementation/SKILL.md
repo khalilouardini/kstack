@@ -1,6 +1,6 @@
 ---
 name: dispatch-implementation
-version: 0.6.3
+version: 0.6.4
 description: Start one approved Linear issue in an isolated branch and worktree, update its tracker status only after that evidence exists, and route a plan-only executor before implementation. Use when asked to "start this ticket", "tackle ISSUE-123", "dispatch this issue", or "/dispatch-implementation ISSUE-123". Not for choosing the next issue or certifying completion. (kstack)
 ---
 
@@ -77,17 +77,14 @@ repeat approval. File overlap alone warns; real dependencies and unmerged
 foundations still constrain implementation. Retain assessment and overlap evidence.
 
 
-Before any git or tracker write, follow the canonical
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Verify this issue and its relevant dependency closure on fresh main,
-including resumed work and --plan-only. Unrelated missing tickets are coverage
-warnings, not a dispatch refusal. A selected unmapped maintenance repair may use
-the bounded local audit before any workspace/status write; retain its main SHA,
-full live evidence and exact delta. UNKNOWN selected evidence or semantic changes
-require reviewed publication. Accept repeatable --accept-graph-update only for
-verified reviewed PRs under that contract. Carry audit paths/digests and explicit
-flags to later build/land; each transition rechecks fresh evidence. A prior plan
-or wave approval supplies no bypass or new scope authorization.
+Before any git or tracker write, follow
+`tools/linear/next/references/execution-admission.md` from the physical stack
+root. Recheck the issue's live Linear blockers and applicable scope, approval
+and release conditions, including on resume and with --plan-only. Use existing
+graph admission only for an applicable roadmap gate or explicit graph source.
+Carry cited admission evidence and explicitly supplied source flags into
+implementation and landing. A saved plan or wave approval supplies no bypass;
+fresh build evidence and approval of the exact plan are required to implement.
 
 Then:
 

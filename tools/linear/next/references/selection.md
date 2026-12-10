@@ -1,7 +1,7 @@
 # Shared selection assessment, version 2
 
 Next, wave and dispatch use this contract for stage eligibility. The collector
-reads scope, tracker, graph and ownership evidence; the deterministic helper
+reads scope, live Linear dependencies, applicable graph gates and ownership evidence; the deterministic helper
 evaluates those observations and computes a batch. A passing helper result is
 not human approval, and cannot make an inaccurate observation true.
 
@@ -45,7 +45,7 @@ The JSON input contains:
   `plan_graph`, `build_graph`, `foundation`. Each is `{state, source, detail}`,
   where state is SATISFIED, UNSATISFIED or UNKNOWN. Cite original decisions and
   exact graph reports, current native blocker evidence and required foundation
-  reachability. For a graph-exempt issue cite that exemption explicitly. Do not
+  reachability. Under Linear admission, cite the live report and applicable gate sources in the existing plan_graph/build_graph fields. No graph assessment is required for a Linear candidate. Do not
   infer missing native blockers from graph edges. `scope_plan` authorizes only
   the proposed planning boundary; `scope_build` covers the exact implementation
   acceptance. A bounded decision brief may be plan-authorized while build scope
@@ -97,8 +97,8 @@ New `/wave plan` invocations pass `selection_version: 2` and the full
 `selection_snapshot` above. Its pins, count, limit and command must match the
 invocation. A1 proposes workspace names only for the helper's selected and
 planning IDs; the runtime rejects changed membership, project or file scope.
-It verifies build graph admission for build tracks and plan graph admission for
-planning tracks. The Workflow sandbox embeds the same pure helper; tests compare
+It verifies build admission for build tracks and plan admission for planning
+tracks, using the candidate’s applicable source. The Workflow sandbox embeds the same pure helper; tests compare
 the embedded source with `lib/selection.cjs` so the policies cannot silently drift.
 
 RUN_A version 2 stores separate `tracks`/`plans` and

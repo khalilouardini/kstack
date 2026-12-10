@@ -1,12 +1,13 @@
 # Graph coverage, candidate eligibility and reviewed publication
 
-This contract applies to next, wave plan/build, dispatch-implementation, land,
-review-comments, pr-loop and investigate before implementation edits. Project-local
-execution skills must use it too. Read-only investigation/review and project-less
-work remain exempt. Coverage is a project-wide maintenance warning. Execution
-eligibility belongs to selected work and its relevant dependency closure.
-Enforcement is prompt-level except the deterministic helpers and wave's checks
-of caller evidence; there is no global hook.
+Start with [Execution admission from Linear](../../next/references/execution-admission.md).
+This graph procedure applies only to candidates with applicable roadmap gates
+or explicitly selected graph sources, and to graph publication or repairs.
+Use it in composed execution skills when those conditions hold. Read-only
+investigation and review remain exempt. Coverage is a maintenance warning;
+graph eligibility belongs to the candidate and its relevant dependency closure.
+Enforcement is prompt-level except for the deterministic helpers and Workflow
+checks of caller evidence.
 
 ## Fresh baseline and project coverage
 

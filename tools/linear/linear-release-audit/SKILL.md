@@ -1,6 +1,6 @@
 ---
 name: linear-release-audit
-version: 0.2.0
+version: 0.2.1
 description: Audit a release project against its gate criteria using Linear and GitHub evidence together — what is complete, active, blocked, unstarted, or falsely complete (Done with no acceptance evidence) — plus date/dependency incoherence, open review findings, and red CI. Never treats a merged implementation PR as proof a gate passed. Ends with three next actions. Use when asked "will we hit the release date", "audit the release", or "/linear-release-audit "<project>" [--apply]". (kstack)
 ---
 
@@ -67,6 +67,13 @@ From `scope_doc`, list the release gates verbatim — the exit criterion and eac
 lettered or numbered gate as that document names them. Quote them; do not
 paraphrase. Every later finding attaches to one of these lines, and a finding that
 attaches to none is out of the audit's scope.
+
+Where the approved release criteria use typed roadmap conditions, follow the
+cited authoritative graph through the release event and verify its prerequisite
+approvals, merges and evidence. Keep those conditions even when the contributing
+tickets used live Linear admission. If a cited gate or its evidence cannot be
+read, report that gate as unverified. A viewer snapshot or issue closure alone
+cannot establish release readiness.
 
 Then, from the tracker, `list_projects` with `includeMilestones: true` and
 `list_milestones` for the project.

@@ -55,11 +55,14 @@ async function run(stage, mutate=()=>{}, source=executable) {
     if(opts.label.startsWith('B3 admission') && value?.state==='OBSERVED' &&
        value.checked_at==='2026-10-05T12:30:00Z' &&
        value.ancestor_exit===null && value.merge_tree_exit===null && value.admission_report===null) {
-      value.main_sha=args.graph_publication.main_sha;
-      value.checked_at=new Date(Date.parse(args.graph_publication.checked_at)+1800000).toISOString();
+      const linear=args.linear_admission?.find(r=>r.transition==='build' &&
+        r.candidates.some(c=>c.identifier===value.issue_id && c.state==='ELIGIBLE'));
+      const report=linear || args.graph_admission?.find(r=>r.candidates?.some(c=>c.identifier===value.issue_id));
+      const pin=args.graph_publication || report;
+      value.main_sha=pin.main_sha;
+      value.checked_at=new Date(Date.parse(pin.checked_at)+1800000).toISOString();
       value.ancestor_exit=0;value.merge_tree_exit=0;
       value.head_sha=f.responses['B1 build '+value.issue_id]?.head_sha || '1'.repeat(40);
-      const report=args.graph_admission.find(r=>r.candidates?.some(c=>c.identifier===value.issue_id));
       value.admission_report=JSON.stringify({...clone(report),checked_at:value.checked_at});
     }
 
@@ -128,7 +131,73 @@ const localArgs=(f,a)=>{
     response.admission_report=JSON.stringify(a.graph_admission[0]);
   }
 };
+const liveAdmission=(f,a,mixed=false)=>{
+  if (a.stage==='plan') v2Args(f,a);
+  a.linear_admission=[{
+    schema_version:1,main_sha:a.graph_publication.main_sha,checked_at:a.graph_publication.checked_at,
+    transition:'build',candidates:a.graph_admission[0].candidates.map((c,i)=>({
+      issue_id:'00000000-0000-0000-0000-'+String(i+1).padStart(12,'0'),
+      identifier:c.identifier,project_id:c.project_id,
+      state:mixed && i===1 ? 'GRAPH_REQUIRED' : 'ELIGIBLE',
+      conditions_digest:'sha256:'+'1'.repeat(64),unmet:mixed && i===1 ? ['Owner signoff'] : []
+    }))
+  }];
+  if (!mixed) {
+    delete a.graph_publication;
+    delete a.graph_admission;
+  }
+};
 const tests=[
+ async()=>{
+   const planned=await run('plan',(f,a)=>liveAdmission(f,a));
+   assert.equal(planned.result.state,'AWAITING_APPROVAL');
+   assert.match(planned.calls.find(c=>c.label==='A4 plan T-1').prompt,/fresh[\s]+Linear issue/);
+   const built=await run('build',(f,a)=>{
+     liveAdmission(f,a);
+     a.plan_record=planned.result;
+   });
+   assert.equal(built.result.state,'COMPLETE');
+   assert.ok(built.calls.some(c=>c.label==='B3 review T-3' && c.prompt.includes('Linear conditions unchanged')));
+ },
+ async()=>{
+   const planned=await run('plan',(f,a)=>liveAdmission(f,a,true));
+   assert.equal(planned.result.state,'AWAITING_APPROVAL');
+   assert.match(planned.calls.find(c=>c.label==='A4 plan T-2').prompt,/canonical graph publication gate/);
+   assert.match(planned.calls.find(c=>c.label==='A4 plan T-1').prompt,/fresh[\s]+Linear issue/);
+   const gated=await run('plan',(f,a)=>{
+     liveAdmission(f,a,true);
+     a.graph_admission=[];
+   });
+   assert.equal(gated.result.state,'STOPPED');
+   assert.ok(gated.result.evidence.some(e=>e.includes('Owner signoff')));
+   assert.ok(gated.calls.every(c=>c.label==='A1 select'));
+   const built=await run('build',(f,a)=>{
+     liveAdmission(f,a,true);
+     a.plan_record=planned.result;
+     a.linear_admission[0].candidates[0].state='BLOCKED';
+     a.linear_admission[0].candidates[0].unmet=['New blocker in Linear'];
+     a.linear_admission[0].candidates[2].conditions_digest='sha256:'+'2'.repeat(64);
+   });
+   assert.deepEqual(built.calls.filter(c=>c.label.startsWith('B1')).map(c=>c.label),['B1 build T-2']);
+   assert.ok(built.calls.some(c=>c.label==='B3 review T-2'));
+ },
+ async()=>{
+   const planned=await run('plan',(f,a)=>liveAdmission(f,a));
+   const built=await run('build',(f,a)=>{
+     liveAdmission(f,a);
+     a.plan_record=planned.result;
+     const obs=f.responses['B3 admission T-1'];
+     const fresh=clone(a.linear_admission[0]);
+     fresh.checked_at='2026-10-05T12:30:00Z';
+     fresh.candidates[0].conditions_digest='sha256:'+'2'.repeat(64);
+     Object.assign(obs,{main_sha:fresh.main_sha,checked_at:fresh.checked_at,ancestor_exit:0,merge_tree_exit:0,
+       head_sha:f.responses['B1 build T-1'].head_sha,admission_report:JSON.stringify(fresh)});
+   });
+   assert.ok(!built.calls.some(c=>c.label==='B3 review T-1'));
+   assert.ok(built.calls.some(c=>c.label==='B3 review T-2'));
+   assert.ok(built.result.evidence.some(e=>e.includes('closure changed') && e.includes('conditions_digest')));
+ },
+
  async()=>{
    const planned=await run('plan');
    const built=await run('build',(_f,a)=>{

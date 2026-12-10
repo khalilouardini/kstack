@@ -6,6 +6,10 @@ The reusable lifecycle lives in kstack's root `ORCHESTRATION.md`; read that file
 through the physical installed stack root. Keep the project's dependencies and
 human checkpoints here rather than duplicating the lifecycle procedure.
 
+Use live Linear dependencies for routine execution. Adopt this typed roadmap
+when an explicit approval, evidence or release condition needs stage-specific
+tracking. Live blocker diagrams can be generated with `/issue-graph linear`.
+
 ## Source revision and roadmap index
 
 - Central Linear contract and reviewed source PR: fill in.

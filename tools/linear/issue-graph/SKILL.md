@@ -1,7 +1,7 @@
 ---
 name: issue-graph
-version: 0.1.1
-description: Open, inspect or refresh a local issue-graph visualization from the indexed roadmap and fresh Linear ticket data. Use when asked to "launch the issue graph", "open the roadmap visualization", "refresh the issue graph", or "/issue-graph open|status|refresh [project]". Does not change the roadmap or tracker. (kstack)
+version: 0.1.2
+description: Render live Linear blockers or open, inspect or refresh a local indexed roadmap visualization. Use when asked to "launch the issue graph", "open the roadmap visualization", "refresh the issue graph", or "/issue-graph linear|open|status|refresh [project]". Does not change the roadmap or tracker. (kstack)
 ---
 
 # issue-graph — open and refresh the roadmap viewer
@@ -14,12 +14,34 @@ to launch it. `refresh` updates the selected local view and opens it afterward.
 Neither mode schedules future refreshes. A recurring request uses the host's
 supported scheduler separately, with an explicit refresh instruction.
 
-This skill renders an existing roadmap. Changed scope, missing tickets or
+The indexed viewer renders an existing roadmap. Use `linear` for live issue relations. Changed scope, missing tickets or
 changed dependencies belong to `/linear-roadmap`; name the discrepancy and
 route there only when the user requests reconciliation. Opening the viewer
 does not require roadmap publication, scope approval or an execution source pin.
 This workflow reads Linear and writes only local viewer caches; no tracker
 writes, agent dispatch, merges or deployment authorization (prompt-level).
+
+## Visualize live Linear blockers
+
+Use `/issue-graph linear <project, milestone or issue>` for an on-demand Mermaid
+view. Resolve the requested object in Linear and fetch its issues and the
+incoming blocker closure, including cross-project blockers. For an issue,
+start with that issue only. Fetch all relevant pages or narrow the scope with
+the user. Use only native blocking links, with arrows from blocker to blocked
+issue. This mode needs neither the typed roadmap nor the viewer service.
+
+Use the same Linear evidence format as execution admission, reduced to
+`{complete: true, issues: [...]}`. Each issue needs its UUID (`id`), identifier,
+title, project UUID or null, `relations_complete: true`, and `blocked_by` issue
+UUIDs. Run:
+
+```text
+python3 <stack-root>/tools/linear/next/bin/linear-admission render <snapshot.json>
+```
+
+Return the Mermaid diagram with the Linear scope and observation time. It
+represents ticket dependencies. Use the indexed viewer below for authored
+stage-specific conditions.
 
 ## Resolve the installation and project
 

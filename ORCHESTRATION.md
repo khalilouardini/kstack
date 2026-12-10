@@ -4,7 +4,13 @@ Status: experimental workflow specification, 2026-10-06. This is the reusable
 project-level template. It describes the requested controller; it does not install
 one or change `/wave`'s existing approval behavior.
 
-## Published graph admission
+## Execution admission
+
+Use [live Linear admission](tools/linear/next/references/execution-admission.md)
+by default. The following graph procedures apply to graph-backed gates, explicit
+graph sources and roadmap maintenance. /issue-graph can render live Linear
+blockers on demand without publishing a roadmap.
+
 
 Project coverage is a maintenance warning; execution eligibility is per selected
 unit and its relevant dependency closure. Follow
