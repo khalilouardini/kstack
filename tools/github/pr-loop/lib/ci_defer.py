@@ -124,12 +124,21 @@ class Hold:
         if self.state is not None:
             if (self.state.get('owner_repo') != self.args.owner_repo
                     or self.state.get('pr') != self.args.pr
-                    or (hold and self.state.get('config') != self.settings)):
+                    or (hold and self.state.get('config') != self.settings
+                        and not self.finished_elsewhere())):
                 raise Blocked('CI hold state belongs to a different PR or configuration')
 
     def held(self):
         labels = self.records(f'{self.prefix}/issues/{self.args.pr}/labels?per_page=100')
         return any(v['name'] == self.settings['label'] for v in labels)
+
+    def finished_elsewhere(self):
+        # State that finished at an older head pins nothing: its label is gone
+        # and its runs belong to code that is no longer the PR head. An active
+        # hold, a pending release and same-head state keep their configuration.
+        return (self.state.get('head') != self.args.head
+                and self.state.get('phase') in ('released', 'abandoned')
+                and not self.held())
 
     def applicable(self):
         changes = self.records(f'{self.prefix}/pulls/{self.args.pr}/files?per_page=100')
@@ -198,7 +207,12 @@ class Hold:
             return self.release()
         if self.held() and self.state is None:
             raise Blocked('ci:hold already exists without this controller\'s durable state')
-        workflows = self.workflows()
+        workflows = self.applicable()
+        if not workflows:
+            if (not rehold and self.state and self.state.get('phase') == 'holding'
+                    and self.state.get('head') != self.args.head):
+                return self.abandon()
+            raise Blocked('no deferred workflow applies to this PR')
         try:
             label = self.api(f'{self.prefix}/labels/{quote(self.settings["label"], safe="")}')
         except Blocked as exc:
@@ -236,6 +250,23 @@ class Hold:
                     cancelled.append(run['id'])
         self.verify()
         return dict(status='CI_HELD', label=self.settings['label'], cancelled=cancelled)
+
+    def abandon(self):
+        # A fix removed the last path a deferred workflow covers. The label this
+        # controller holds from the previous head now holds nothing, and release
+        # cannot remove it because the state is pinned to that head. Removing it
+        # starts no deferred run: none applies to this head.
+        if self.held():
+            self.api(f'{self.prefix}/issues/{self.args.pr}/labels/{quote(self.settings["label"], safe="")}',
+                     'DELETE')
+        if self.held():
+            raise Blocked('ci:hold is still present after removal')
+        self.state['phase'] = 'abandoned'  # keeps the head the hold was acquired at
+        self.save()
+        self.verify()
+        return dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[],
+                    reason='no configured workflow matches this PR',
+                    removed_label=self.settings['label'])
 
     def quiet(self):
         # A successful cancel request can precede actual job termination.

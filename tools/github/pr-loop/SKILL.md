@@ -502,7 +502,11 @@ After recomputing route.json with the shared resolver, require
 `test "$HEAD" = "$(route_field head)"` before skipping or launching a review.
 When `DEFER_CI=true`, run the reference's `hold` command at this head before the
 review skip-check/paid launch. A same-head `CI_RELEASED` result resumes CI without
-starting a new release or another paid review.
+starting a new release or another paid review. `CI_DEFER_NOT_APPLICABLE` means a
+fix removed the last path a deferred workflow covers and the helper removed this
+controller's own label: a default standalone loop sets `DEFER_CI=false` and
+continues with the ordinary CI gate; an explicit `--defer-ci` or `--orchestrated`
+run stops as `BLOCKED`, quoting the `reason`.
 
 Read all submitted reviews with --paginate --slurp. For Codex model escalation,
 PRIOR_REVIEW_COUNT counts only submitted reviews by the resolved reviewer with

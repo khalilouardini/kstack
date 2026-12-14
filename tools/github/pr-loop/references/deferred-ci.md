@@ -102,8 +102,10 @@ GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer
 has `paths` and none matches, or the PR head is a fork. That invocation uses
 ordinary CI and skips every hold operation. It exits nonzero with `BLOCKED` when a hold or same-head state
 exists, because that PR must resume with `--defer-ci`. State saved for an older
-head does not change the answer, even when `ci.defer` has changed since; only
-`hold` and the later actions compare the saved configuration. Explicit and
+head does not change the answer, even when `ci.defer` has changed since. `hold`
+and the later actions compare the saved configuration for an active hold, a
+pending release and same-head state; state that finished at an older head
+(`released` or `abandoned`, label absent) no longer pins it. Explicit and
 orchestrated deferral never run it; their `hold` refuses a fork head and a PR
 that no deferred workflow covers.
 
@@ -120,6 +122,14 @@ selected workflows associated with this PR were cancelled, including prior
 heads. It never cancels main-branch runs or another PR. `CI_RELEASED` means a
 same-head retry already released CI: retain the existing review and run evidence.
 Nonzero/`BLOCKED` means stop; do not buy a review after a failed hold.
+
+`CI_DEFER_NOT_APPLICABLE` from `hold` means a fix removed the last path a
+deferred workflow covers. The label this controller holds from the previous head
+covers nothing, so `hold` removes it and marks the saved state `abandoned` at
+that head; no deferred run starts, because none applies. A default standalone
+loop continues with ordinary CI. An explicit or orchestrated run stops as
+`BLOCKED`. `hold` removes only a label its own state holds from an earlier head;
+any other label with no applicable workflow still blocks.
 
 ## Orchestrated holds
 
