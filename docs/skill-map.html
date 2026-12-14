@@ -340,8 +340,8 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
   <h2>What the stack refuses to do</h2>
   <p class="sub">The refusals are the point. This harness was extracted from a repo that once carried 27 open PRs, 80 unmerged branches and 55 worktrees — every one of which started as a good idea. The missing constraint was never idea generation.</p>
   <div class="refuse">
-    <div class="refuse-item"><strong>no auto-decide pipeline</strong><span>Nothing chains reviews and answers their questions for you. Reviews surface decisions; you make them.</span></div>
-    <div class="refuse-item"><strong>/land stops at the PR</strong><span>Branch, gates, atomic commits, open the PR. Merging is a human decision and routes nowhere.</span></div>
+    <div class="refuse-item"><strong>Selection stays read-only</strong><span>After dispatch the parent runs /orchestrate for the launched batch.</span></div>
+    <div class="refuse-item"><strong>/land stops at the PR</strong><span>Branch, gates, atomic commits, open the PR. The parent handles authorized batch merges.</span></div>
     <div class="refuse-item"><strong>the scope gate defaults to OUT</strong><span>An idea with no citation in the scope doc is out of scope by default. It must argue its way in.</span></div>
     <div class="refuse-item"><strong>a merged PR is not gate evidence</strong><span>Shared verbatim by the retro and the release audit. Shipping code is not the same as passing a gate.</span></div>
     <div class="refuse-item"><strong>no activity metrics</strong><span>Commits, lines changed and PR counts are never scores. The retro refuses to compute them.</span></div>
@@ -370,6 +370,7 @@ const SKILLS = [
   { n:"/linear-roadmap-create", href:"../tools/linear/linear-roadmap-create/SKILL.md", t:"linear", p:1, e:"prompt", does:"Creates or reuses a complete roadmap in Linear aligned with MVP scope and ADRs: projects, milestones, parent/child issues, dependencies and a roadmap document. Every ticket, unit and release gate needs an eval contract, preferring measurable checks. Frontend tickets plan a localhost demo and/or screenshots carried through mapping, implementation and PR review. Duplicate search, verified read-back and a ledger support resumption. --dry-run makes no Linear writes; creation grants no execution permission.", says:["create an entire roadmap in Linear","build a new Linear roadmap"] },
   { n:"/linear-feature-intake", href:"../tools/linear/linear-feature-intake/SKILL.md", t:"linear", p:1, e:null, does:"Turns a scope verdict into the right tracker records and nothing else. Searches for duplicates first; performs no scope assessment of its own.", says:["file this","turn this into tickets"] },
 
+  { n:"/orchestrate", href:"../tools/linear/orchestrate/SKILL.md", t:"linear", p:2, e:"prompt", does:"Approves plans, arbitrates review rounds, releases final CI and merges only the launched /next batch in triage order.", says:["orchestrate this batch","resume the launched batch"] },
   { n:"/dispatch-implementation", href:"../tools/linear/dispatch-implementation/SKILL.md", t:"linear", p:2, e:"prompt", does:"Starts one approved issue in one isolated branch and worktree. Only after that evidence exists, automatically moves the Linear issue to the contract's started status and reads it back before launching a plan-only executor.", says:["start this ticket","tackle ISSUE-123","dispatch this issue"] },
   { n:"/investigate", href:"../core/investigate/SKILL.md", t:"core", p:2, e:"prompt", does:"Root-cause debugging under one rule: no fix before the cause is found. Three failed attempts stops the run. Every fix ships a test that failed before and passes after.", says:["why is this broken?","it worked yesterday","wtf"] },
   { n:"/careful", href:"../core/careful/SKILL.md", t:"core", p:2, e:"hook", does:"Pre-checks every shell command. Recursive deletes rooted at / or $HOME and force-pushes to the default branch are denied outright; the rest of the destructive set asks first.", says:["be careful","we're touching prod"] },
@@ -451,7 +452,7 @@ const LADDER = [
   { k:"issue_graph.config", d:"installed viewer; refresh also needs indexed roadmap and Linear", v:[["linear","/issue-graph"]] },
   { k:"Node + network", d:"vendored digest setup", v:[["external","/follow-builders"]] },
   { k:"issue_prefix", d:"your tracker's key format", v:[["gh","/session-titles"],["gh","/pr-label-sweep"]] },
-  { k:"workspace_contract", d:"your tracker's own rules; enables the retro's optional tracker leg", v:[["gh","/delivery-retro"],["linear","/next"],["linear","/linear-roadmap"],["linear","/linear-roadmap-create"],["linear","/dispatch-implementation"],["linear","/linear-steward"],["linear","/linear-feature-intake"],["linear","/linear-release-audit"]] },
+  { k:"workspace_contract", d:"your tracker's own rules; enables the retro's optional tracker leg", v:[["gh","/delivery-retro"],["linear","/next"],["linear","/orchestrate"],["linear","/linear-roadmap"],["linear","/linear-roadmap-create"],["linear","/dispatch-implementation"],["linear","/linear-steward"],["linear","/linear-feature-intake"],["linear","/linear-release-audit"]] },
 ];
 document.getElementById("ladder").innerHTML = LADDER.map(r => `
   <div class="rung">

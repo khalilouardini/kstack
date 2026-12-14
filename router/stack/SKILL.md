@@ -1,6 +1,6 @@
 ---
 name: stack
-version: 0.10.0
+version: 0.11.0
 description: Router for the kstack skill suite — sends a request to the right skill across decide, build, review, land, and operate, and disambiguates the review and decide clusters. Use when asked to "route this", "which stack skill fits this?", "what should I use for this", or "/stack". Proactively suggest when a request matches a stack skill's purpose and the right one is not obvious. (kstack)
 ---
 
@@ -100,13 +100,17 @@ adapter, or read `roles/<role>.md` and follow it in-session.
   (`review_gate.scope` in `.agents/stack.yml`) → run that gate first, at
   `review_gate.skill_path`
 
+- "orchestrate this batch", "keep the PR loops going until everything merges",
+  "resume the launched batch" → invoke `/orchestrate` in the `/next` parent.
+  Use the verified launch record. Never expand to every open project PR.
+
 ### Land
 
 - "land this", "commit and push", "open a PR", "ship it", "get this onto a
   branch" → invoke `/land`
 
-`/land` stops at the PR. A request to *merge* is a human decision and routes
-nowhere.
+`/land` stops at the PR. Only `/orchestrate` owns the automatic batch merge
+after an authorized `/next` dispatch.
 
 ### Operate
 

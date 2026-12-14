@@ -60,6 +60,7 @@ flowchart LR
     subgraph build["2 · Build — while changing code"]
       direction TB
       dispatch["/dispatch-implementation"]
+      dispatch -->|All selected children started| orchestrate["/orchestrate"]
       wave["/wave plan / build"]
       investigate["/investigate"]
       controls["/careful · /freeze · /unfreeze"]
@@ -77,7 +78,7 @@ flowchart LR
     subgraph land["4 · Land — publish the change"]
       direction TB
       landSkill["/land"]
-      human["Human decides whether to merge"]
+      human["Standalone merge decision"]
       landSkill --> human
     end
 
@@ -99,13 +100,13 @@ flowchart LR
     classDef phase fill:#ddeeec,stroke:#1d6a63,color:#16292b
     classDef stopStyle fill:#f6dee5,stroke:#a04360,color:#16292b
     class router route
-    class spec,next,triage,intake,creator,roadmap,roles,dispatch,wave,investigate,controls,explain,summarize,produce,respond,loop,landSkill,updateStack,health,retro,titles,labels,schedules,steward,audit,issueGraph,digest phase
+    class spec,next,triage,intake,creator,roadmap,roles,dispatch,orchestrate,wave,investigate,controls,explain,summarize,produce,respond,loop,landSkill,updateStack,health,retro,titles,labels,schedules,steward,audit,issueGraph,digest phase
     class human stopStyle
 ```
 
-The phases describe **when** to use a skill. They do not imply an automatic
-pipeline: KStack deliberately does not chain a decision, implementation,
-review, and merge into one unattended action.
+After a direct `/next` dispatch the parent runs
+[`/orchestrate`](../tools/linear/orchestrate/SKILL.md) through merge.
+Recommendations alone and `/wave` selection never start it.
 
 ## The capability tiers
 
@@ -124,7 +125,7 @@ flowchart TB
     gates --> gatedCore["land · health"]
     scope --> roleSkills["spec · triage<br/>four role contracts"]
     identities --> githubSkills["review skills · delivery-retro<br/>session-titles · pr-label-sweep<br/>sweep-schedules with desktop tools"]
-    workspace --> linearSkills["next · dispatch-implementation · wave<br/>feature-intake · linear-roadmap · linear-roadmap-create<br/>steward · release-audit · issue-graph refresh"]
+    workspace --> linearSkills["next · dispatch-implementation · orchestrate · wave<br/>feature-intake · linear-roadmap · linear-roadmap-create<br/>steward · release-audit · issue-graph refresh"]
     runtime["Node + network"] --> externalSkills["follow-builders"]
 
     classDef source fill:#f6e6cf,stroke:#b8690c,color:#16292b
@@ -145,7 +146,7 @@ flowchart TB
 | Core | Git + local filesystem | [`/investigate`](../core/investigate/SKILL.md), [`/careful`](../core/careful/SKILL.md), [`/freeze`](../core/freeze/SKILL.md), [`/unfreeze`](../core/unfreeze/SKILL.md), [`/explain-diff-html`](../core/explain-diff-html/SKILL.md), [`/summarize-change`](../core/summarize-change/SKILL.md), [`/land`](../core/land/SKILL.md), [`/health`](../core/health/SKILL.md), [`/update-stack`](../core/update-stack/SKILL.md) |
 | Roles | `scope_doc` | [`/spec`](../roles/spec/SKILL.md), [`/triage`](../roles/triage/SKILL.md), [`product-manager`](../roles/product-manager.md), [`tech-lead`](../roles/tech-lead.md), [`designer`](../roles/designer.md), [`qa`](../roles/qa.md) |
 | GitHub | `gh`; review identities and CI policy where required; desktop tools for scheduling | [`/review-claude-pr`](../tools/github/review-claude-pr/SKILL.md), [`/review-comments`](../tools/github/review-comments/SKILL.md), [`/pr-loop`](../tools/github/pr-loop/SKILL.md), [`/delivery-retro`](../tools/github/delivery-retro/SKILL.md), [`/session-titles`](../tools/github/session-titles/SKILL.md), [`/pr-label-sweep`](../tools/github/pr-label-sweep/SKILL.md), [`/sweep-schedules`](../tools/github/sweep-schedules/SKILL.md) |
-| Linear | Tracker rules and scope; local viewer operations need no tracker | [`/next`](../tools/linear/next/SKILL.md), [`/dispatch-implementation`](../tools/linear/dispatch-implementation/SKILL.md), [`/wave`](../tools/linear/wave/SKILL.md), [`/linear-feature-intake`](../tools/linear/linear-feature-intake/SKILL.md), [`/linear-roadmap-create`](../tools/linear/linear-roadmap-create/SKILL.md), [`/linear-roadmap`](../tools/linear/linear-roadmap/SKILL.md), [`/linear-steward`](../tools/linear/linear-steward/SKILL.md), [`/linear-release-audit`](../tools/linear/linear-release-audit/SKILL.md), [`/issue-graph`](../tools/linear/issue-graph/SKILL.md) |
+| Linear | Tracker rules and scope; local viewer operations need no tracker | [`/next`](../tools/linear/next/SKILL.md), [`/dispatch-implementation`](../tools/linear/dispatch-implementation/SKILL.md), [`/orchestrate`](../tools/linear/orchestrate/SKILL.md), [`/wave`](../tools/linear/wave/SKILL.md), [`/linear-feature-intake`](../tools/linear/linear-feature-intake/SKILL.md), [`/linear-roadmap-create`](../tools/linear/linear-roadmap-create/SKILL.md), [`/linear-roadmap`](../tools/linear/linear-roadmap/SKILL.md), [`/linear-steward`](../tools/linear/linear-steward/SKILL.md), [`/linear-release-audit`](../tools/linear/linear-release-audit/SKILL.md), [`/issue-graph`](../tools/linear/issue-graph/SKILL.md) |
 | External | Node, network, and the vendored skill's dependencies | [`/follow-builders`](../tools/external/follow-builders/SKILL.md) |
 
 [`/issue-graph`](../tools/linear/issue-graph/SKILL.md) opens an existing local viewer
@@ -280,7 +281,7 @@ can correct tracker statuses and publish a status update after its safeguards.
 
 ## The constraints that shape KStack
 
-- `/land` stops at the pull request; merging is a human decision.
+- `/land` stops at the pull request; the parent handles authorized batch merges.
 - The scope gate defaults to **OUT** when there is no cited evidence.
 - A merged pull request is not evidence that a release gate passed.
 - Commits, changed lines, and pull-request counts are never outcome scores.

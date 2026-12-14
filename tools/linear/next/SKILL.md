@@ -1,7 +1,7 @@
 ---
 name: next
-version: 0.11.2
-description: Read Linear and recommend one scoped issue, or a bounded parallel batch with --parallel and repeated --project. Verifies candidate scope and dependency closure; unrelated graph gaps are warnings. Explicit flags accept a reviewed pending PR or a local graph. Shared files warn; real dependencies constrain selection. Read-only. Use for "what should I work on next", "pick my next ticket", or "what can I run in parallel". (kstack)
+version: 0.12.0
+description: Recommend a scoped Linear issue or parallel batch with repeated project filters, eligibility checks and fresh Claude child kickoffs. Selection is read-only. After authorized dispatch the parent automatically runs /orchestrate through merge. Use for "what should I work on next", "pick my next ticket", or "what can I run in parallel". (kstack)
 ---
 
 # next — what to pick up now
@@ -32,6 +32,15 @@ set of things that can start *at once* with explicit integration obligations." S
 same contract gate, same blocker analysis; the output is a batch of up to N issues
 assessed for technical compatibility instead of a single decision. Default N = 3. See
 **Parallel mode** below.
+
+## Parent handoff
+
+Selection remains read-only. For a direct dispatch, including one authorized
+later in this session, follow **After launch** in the dispatch reference.
+Automatically run [orchestrate](../orchestrate/SKILL.md) once in this parent
+as soon as every selected child has started. Do not wait for plans, PRs or a
+follow-up prompt. Keep the parent running until the entire build batch merges.
+A proposal alone, a planning-only run and selection inside `/wave` never start it.
 
 ## Mandatory dispatch proposal
 
@@ -307,7 +316,8 @@ permit PLAN_ONLY in default mode. Its kickoff calls
 `/dispatch-implementation <id> --plan-only` only after the dispatcher's unchanged
 scope/lifecycle guards pass; it ends at a plan, with no code edits or PR. Name the
 unmet build event and source, and re-check it before any later implementation.
-READY_TO_BUILD gets the implementation kickoff after human plan approval.
+READY_TO_BUILD requires exact plan approval before implementation. The
+orchestrating parent supplies it for a launched batch.
 A graph result alone is not plan approval or semantic scope authorization.
 PLAN_ONLY and unknown-file-scope candidates with authorized planning go in the
 separate planning queue. They do not count as implementation-ready tracks.
@@ -658,8 +668,11 @@ reviewer, use the ordinary loop command. Pass the flag only to `/pr-loop`.
 Omit this request from plan-only and human kickoffs and from recommendations
 where the current `/next` invocation omitted `--fast`.
 
-`next` only writes the kickoff. The receiving implementation session runs the
-loop. Plan-only and human kickoffs omit these instructions. `/wave` consumes
+The receiving implementation session runs the loop. For dispatched builds
+append `--orchestrated <journal-path>` plus `--defer-ci` for repositories
+with CI. Send every checkpoint to the parent
+as defined in [After launch](references/dispatch.md#after-launch).
+Plan-only and human kickoffs omit these instructions. `/wave` consumes
 `next` selection and starts review through its own B3 step.
 
 ## Output

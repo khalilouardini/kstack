@@ -45,8 +45,9 @@ precedence; identify the changed setting rather than silently inferring one.
 For `--plan-only`, "current agent" in the dispatcher means this verified ticket
 child, never the `/next` coordinator. Ordinary dispatch also plans in that same
 child and resumes it only after approval of its exact plan; do not introduce a
-grandchild with different settings. Keep all existing scope, readiness, human
-plan approval, PR review, no-merge and no-completion boundaries.
+grandchild with different settings. In an orchestrated batch the parent reviews
+and approves the exact plan. Outside it retain the human plan checkpoint.
+Children never merge or certify completion.
 
 If the host cannot create nested fresh sessions, select/verify Opus >=5.5, set
 High, or read back the required settings, retain the proposal and mark
@@ -55,6 +56,34 @@ are pending fields, never invented IDs or launch-ready commands. Do not fall
 back to Codex, another Claude family, inherited context, or local execution.
 This is prompt-level enforcement; no persistent session launcher is implemented
 by this document or proved by a workflow agent's name.
+
+## After launch
+
+Once dispatch of a direct `/next` implementation set is authorized, carry
+the batch through merge by default. Keep any explicit narrower instructions
+such as plan-only or no-merge. Do not infer launch from a recommendation.
+Run the completion check below **before** dispatch. Record the exact launch
+set separately from optional kickoffs. Resolve canonical Linear project IDs
+from the actual issues, including in single-milestone mode.
+
+Reserve a unique private journal path under
+`${KSTACK_STATE:-$HOME/.kstack}/orchestrate/`. Give each authorized build
+child its parent ID, that path, the instruction to return its exact plan to
+this parent, then on approval run its kickoff with
+`--orchestrated <journal-path>` appended to `/pr-loop`. Include `--defer-ci`
+on every run and resume with configured CI. The child owns review
+and fixes. The parent owns arbitration, final CI release decisions and merges.
+Preserve existing gates, graph flags, pins and reviewer permits. Use the same
+host to receive reports and resume those exact children.
+
+Verify one started child per authorized issue, including any dispatched
+planning tracks. Recover missing launches without duplicating live ones.
+Immediately on the last verified start, in **this parent**, read
+[orchestrate](../../orchestrate/SKILL.md) and follow it to completion.
+Initialize once from the verified build roster. If already initialized,
+resume it. Never fork a coordinator or call it per child. Exclude planning,
+human, sequenced, unlaunched and unrelated active work from merge authority.
+If there is no authorized build batch, return the selection or planning result.
 
 ## Completion check
 
