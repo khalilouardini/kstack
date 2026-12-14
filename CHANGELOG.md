@@ -11,7 +11,7 @@ Standalone dispatch and wave approval rules remain unchanged.
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.
 
-`pr-loop` 0.13.1 defaults to Fast mode for Codex reviewers and deferred CI
+`pr-loop` 0.14.1 defaults to Fast mode for Codex reviewers and deferred CI
 for repositories with `ci.defer` configured. Use `--no-fast` or `--no-defer-ci`
 to opt out for one invocation.
 
