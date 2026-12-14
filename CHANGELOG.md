@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+`pr-loop` 0.15.0 adds opt-in `fix_self_check`: before a fix round is pushed,
+the implementer fixes each finding everywhere it occurs in the PR's diff, and
+one fresh-context subagent rereads a fix diff of `min_changed_lines` (default
+10) or more. Missing or null leaves loops unchanged. It also documents
+`review_model.escalate_paths: ['*']` to send every PR's first review to the
+escalated model.
+
 `/orchestrate` starts in the parent after a direct `/next` batch launches.
 It approves exact plans, arbitrates review findings, holds CI until final
 integration, tracks dependent repairs and verifies merges in `/triage` order.

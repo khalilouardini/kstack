@@ -255,6 +255,8 @@ class FirstMatchingPathTests(unittest.TestCase):
                                     ('bin/*', 'bin/sub/tool', True),
                                     ('src/*.py', 'src/deep/module.py', True),
                                     ('bin/?', 'bin/x', True),
+                                    ('*', 'src/deep/module.py', True),
+                                    ('*', 'README.md', True),
                                     ('bin/[ab]', 'bin/c', False),
                                     ('bin/**', 'binary', False),
                                     ('BIN/*', 'bin/x', False)]:

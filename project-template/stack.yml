@@ -98,8 +98,17 @@ review_model:
   escalated_slug: gpt-6.2-astra  # first review only, when a risk trigger fires
   escalate_above_lines: null    # optional; raw additions + deletions
   escalate_above_files: null    # optional; changed-file count
-  escalate_paths: []            # project-specific fnmatch globs; [] disables
+  escalate_paths: []            # project-specific fnmatch globs; [] disables;
+                                # ['*'] escalates every PR's first review
   escalated_effort: high
+
+# Optional /pr-loop step 4a. Off when missing or null. When enabled, the
+# implementer fixes each finding everywhere it occurs in the PR's diff, and a
+# fresh-context subagent rereads any fix diff of min_changed_lines or more
+# before the push. It posts nothing and replaces no review.
+fix_self_check:
+  enabled: null                  # true | false | null
+  min_changed_lines: null        # null → 10
 
 # Map the configured accounts to actual engines, never infer from login names.
 # Missing/null retains the legacy default. Roles swap for Codex implementation.

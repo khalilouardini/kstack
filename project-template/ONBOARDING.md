@@ -54,6 +54,7 @@ skills that need it and leaves the rest working.
 | `identities.maintainer` + `identities.reviewer` + `identities.implementer` | `/pr-loop` requires all three, resolves authorship, and assigns the opposite engine to review; Claude implementation with Codex review is the default. A host-local `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/identities.yml` replaces all three for that machine ([identity configuration](../CONVENTIONS.md#2-per-project-configuration--agentsstackyml)). |
 | `ci.checks` | `/pr-loop`'s `CLEAN` verdict: which PR checks must be green at the reviewed head (`required`, `all`, or `none`). `/pr-loop` refuses without it. |
 | `review_model` + `claude_review_model` + `review_engines` | `/pr-loop` resolves the reviewer engine and pins its model and effort. Missing settings use the documented, announced defaults in the template. |
+| `fix_self_check` | `/pr-loop` step 4a: the implementer checks its own fixes before a push. Missing or null leaves it off. |
 | `review_gate.skill_path` + `review_gate.scope` | stack review skills defer to your project's own review gate on the paths it claims. |
 | `workspace_contract` | `/dispatch-implementation`, `/linear-steward`, `/linear-feature-intake`, `/linear-roadmap-create`, `/linear-release-audit` need the tracker's status and mutation rules. Without it they refuse writes. |
 | `issue_prefix` | `/session-titles` labels by issue key, and `/next` resolves issue references. |
