@@ -25,12 +25,13 @@ hold or same-head state. `--fast` and `--defer-ci` remain explicit requests.
 Only for `--orchestrated <journal-path>`, read
 [review and CI](../../linear/orchestrate/references/review.md) first. Require
 the verified `/next` child and its live parent, issue, repository and worktree.
-Send the PR binding immediately. Reject `--merge`, `--no-defer-ci` and any
-configured CI without the hold protocol. Keep every preflight and local gate.
-Wait for `quiet` before paid review. Return verified findings to the parent
-at step 3 before fixing, stopping on a repeat, or releasing CI. The parent's
-decision for this review and head controls the next action. Yield to it on
-caps, disagreements and gate failures. Do not request a human rerun.
+Send the PR binding immediately. Reject `--merge` and `--no-defer-ci`. For
+`ci.checks: all` or `required`, require `ci.defer`, its workflow protocol and a
+verified `quiet` hold before paid review. With verified `ci.checks: none`, omit
+hold operations. Keep every preflight and local gate. Return verified findings
+to the parent at step 3 before fixing, stopping on a repeat, or releasing CI.
+The parent's decision for this review and head controls the next action. Yield
+to it on caps, disagreements and gate failures. Do not request a human rerun.
 
 This mode alone can resume a ledger hit with a documented corrective action,
 or run step 3a on explicitly adjudicated nonblocking P2 findings. In the
@@ -275,7 +276,7 @@ if [ "$DEFER_CI_MODE" = on ] || { [ "$DEFER_CI_MODE" = auto ] && [ "$CI_DEFER_CO
     echo 'BLOCKED: --defer-ci requires ci.defer' >&2
     exit 2
   fi
-  if [ "$CI_CHECKS" = none ]; then
+  if [ "$CI_CHECKS" != required ] && [ "$CI_CHECKS" != all ]; then
     echo 'BLOCKED: deferred CI requires ci.checks: required or all' >&2
     exit 2
   fi

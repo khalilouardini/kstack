@@ -6,11 +6,13 @@ Use the installed [pr-loop](../../../github/pr-loop/SKILL.md) with
 `--orchestrated <absolute-journal-path>` only for a verified child. This
 changes the step 3 handoff. Keep route, identity, authorship, graph checks,
 permits, independent review, local gates, branch binding and push guards.
-Never combine it with `--merge` or `--no-defer-ci`.
+Never combine it with `--merge` or `--no-defer-ci`. For a verified no-CI
+repository (`ci.checks: none`), skip all hold operations. Still require the
+parent decision, frontend evidence where applicable and a final head check.
 
 1. On PR creation send the number, owner/repo, branch, issue, workspace and
    full head to the parent for binding. Start the hold immediately through
-   the existing controller. For configured CI use `--defer-ci`. Do not add a
+   the existing controller, except in a verified no-CI repository. Do not add a
    bare label during PR creation. That would be an unowned hold. The PR-open
    event can start jobs before the hold. After `hold`, run `defer-ci quiet`
    with the same arguments until `CI_HELD`, before starting any review or

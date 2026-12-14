@@ -169,6 +169,7 @@ class ModeDefaultTests(ShellCase):
     def test_resolved_modes(self, argv):
         cases = [
             ({}, 'true|--fast'),
+            ({'CI_CHECKS': 'required'}, 'true|--fast'),
             ({'REVIEWER_ENGINE': 'claude'}, 'true|'),
             ({'CI_DEFER_CONFIGURED': 'false', 'CI_CHECKS': 'none'}, 'false|--fast'),
             ({'FAST_MODE': 'off'}, 'true|'),
@@ -187,6 +188,9 @@ class ModeDefaultTests(ShellCase):
             ({'REVIEWER_ENGINE': 'claude', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
             ({'CI_DEFER_CONFIGURED': 'false', 'DEFER_CI_MODE': 'on'}, 'requires ci.defer'),
             ({'CI_CHECKS': 'none'}, 'requires ci.checks'),
+            ({'CI_CHECKS': 'requred'}, 'requires ci.checks'),
+            ({'CI_CHECKS': ''}, 'requires ci.checks'),
+            ({'CI_CHECKS': 'requred', 'DEFER_CI_MODE': 'on'}, 'requires ci.checks'),
         ]
         for overrides, expected in cases:
             with self.subTest(**overrides):
