@@ -13,7 +13,8 @@ shortens the same structure; the default adds context.
 
 `pr-loop` 0.14.1 defaults to Fast mode for Codex reviewers and deferred CI
 for repositories with `ci.defer` configured. Use `--no-fast` or `--no-defer-ci`
-to opt out for one invocation.
+to opt out for one invocation. A default standalone loop keeps ordinary CI
+when no configured deferred workflow applies to the PR.
 
 `pr-loop` 0.13.0 adds opt-in `--defer-ci`: a per-PR `ci:hold` label suppresses
 configured Actions jobs while review/fix rounds run. The controller cancels only

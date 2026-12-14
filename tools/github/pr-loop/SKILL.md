@@ -470,6 +470,16 @@ passes. Acquire the hold once at each freshly bound round head, before any
 paid review. Stop on helper failure. Local gates and review routing remain in
 force.
 
+A default hold needs an applicable workflow. Only when `DEFER_CI_MODE=auto`,
+the loop is standalone, and the inspection above found neither a `ci:hold`
+label nor saved state at the current head, run the reference's `applies`
+command at the bound head before the first `hold`. `CI_DEFER_NOT_APPLICABLE`
+means no configured workflow's `paths` match this PR: set `DEFER_CI=false` for
+this invocation, use the ordinary CI gate and say so in the report.
+`CI_DEFER_APPLIES` keeps the hold. A nonzero result blocks. Explicit
+`--defer-ci` and `--orchestrated` runs skip this check, so `hold` still refuses
+a PR that no deferred workflow covers.
+
 ## The round
 
 Repeat until an exit gate fires. Default cap: **5 rounds** (`--max-rounds`

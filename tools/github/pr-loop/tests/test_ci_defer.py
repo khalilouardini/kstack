@@ -1,6 +1,7 @@
 """CI holds against a fake GitHub service; no paid agents or live writes."""
 
 from copy import deepcopy
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -12,7 +13,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
-from ci_defer import Hold, config
+from ci_defer import Hold, config, main
 from review_runtime import Blocked
 
 HEAD = 'a' * 40
@@ -307,6 +308,46 @@ class DeferredCITests(unittest.TestCase):
         self.github.files.append(dict(filename='archive/old.md', previous_filename='docs/old.md'))
         self.acquire()
         self.assertEqual(self.controller().state['workflows'], ['tests.yml', 'docs.yml'])
+
+    def docs_only(self):
+        self.args.config.write_text(json.dumps(dict(label='ci:hold', workflows=[
+            dict(file='docs.yml', paths=['docs/**'])])))
+
+    def test_applies_reports_an_empty_workflow_set_without_holding(self):
+        self.docs_only()
+        self.assertEqual(self.controller().applies(),
+                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+        self.assertEqual(self.github.labels, ['backend'])
+        self.assertFalse(self.args.state.exists())
+        self.assertFalse(any(payload or '--method' in args for args, payload in self.github.calls))
+        with self.assertRaisesRegex(Blocked, 'no deferred workflow applies'):
+            self.acquire()  # an explicit or orchestrated hold keeps its refusal
+        self.github.files.append(dict(filename='docs/guide.md'))
+        self.assertEqual(self.controller().applies(),
+                         dict(status='CI_DEFER_APPLIES', workflows=['docs.yml']))
+
+    def test_applies_never_overrides_a_hold_or_same_head_state(self):
+        self.github.labels.append('ci:hold')
+        with self.assertRaisesRegex(Blocked, 'resume with --defer-ci'):
+            self.controller().applies()
+        self.github.labels.remove('ci:hold')
+        self.release()
+        with self.assertRaisesRegex(Blocked, 'resume with --defer-ci'):
+            self.controller().applies()
+        self.github.head = self.args.head = OTHER
+        self.assertEqual(self.controller().applies()['status'], 'CI_DEFER_APPLIES')
+
+    def test_applies_is_a_command_line_action(self):
+        self.docs_only()
+        argv = ['defer-ci', 'applies', '--repo-root', str(self.root), '--owner-repo',
+                'example/repo', '--pr', '16', '--head', HEAD, '--maintainer', 'maintainer',
+                '--config', str(self.args.config), '--state', str(self.args.state)]
+        with patch('ci_defer.Hold.gh', lambda hold, *args, **kwargs: self.github.gh(*args, **kwargs)), \
+                patch('sys.argv', argv), patch('sys.stdout', new_callable=io.StringIO) as output:
+            main()
+        self.assertEqual(json.loads(output.getvalue()),
+                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+        self.assertFalse(self.args.state.exists())
 
     def test_path_selection_matches_github_single_and_recursive_stars(self):
         cases = [

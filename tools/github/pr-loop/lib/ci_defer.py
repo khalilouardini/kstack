@@ -125,17 +125,31 @@ class Hold:
         labels = self.records(f'{self.prefix}/issues/{self.args.pr}/labels?per_page=100')
         return any(v['name'] == self.settings['label'] for v in labels)
 
-    def workflows(self):
+    def applicable(self):
         changes = self.records(f'{self.prefix}/pulls/{self.args.pr}/files?per_page=100')
         if len(changes) != self.pr.get('changed_files'):
             raise Blocked('complete PR file pagination is required to select deferred workflows')
         filenames = [v[k] for v in changes for k in ('filename', 'previous_filename') if k in v]
-        selected = [v['file'] for v in self.settings['workflows']
-                    if v.get('paths') is None or any(path_pattern(pattern).fullmatch(name)
-                                                    for name in filenames for pattern in v['paths'])]
+        return [v['file'] for v in self.settings['workflows']
+                if v.get('paths') is None or any(path_pattern(pattern).fullmatch(name)
+                                                for name in filenames for pattern in v['paths'])]
+
+    def workflows(self):
+        selected = self.applicable()
         if not selected:
             raise Blocked('no deferred workflow applies to this PR')
         return selected
+
+    def applies(self):
+        # Read-only: a default standalone loop asks this before its first hold and
+        # keeps ordinary CI when no configured workflow's paths match the PR.
+        self.verify()
+        if self.held() or (self.state and self.state.get('head') == self.args.head):
+            raise Blocked('a CI hold or same-head deferred state exists; resume with --defer-ci')
+        selected = self.applicable()
+        self.verify()
+        return dict(status='CI_DEFER_APPLIES' if selected else 'CI_DEFER_NOT_APPLICABLE',
+                    workflows=selected)
 
     def save(self):
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -302,7 +316,7 @@ class Hold:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['hold', 'quiet', 'rehold', 'release', 'check'])
+    parser.add_argument('action', choices=['applies', 'hold', 'quiet', 'rehold', 'release', 'check'])
     parser.add_argument('--repo-root', type=Path, required=True)
     parser.add_argument('--owner-repo', required=True)
     parser.add_argument('--pr', type=int, required=True)
@@ -322,7 +336,7 @@ def main():
             except BlockingIOError as exc:
                 raise Blocked('another CI hold operation owns this PR state') from exc
             hold = Hold(args)
-            actions = {'hold': hold.acquire, 'quiet': hold.quiet,
+            actions = {'applies': hold.applies, 'hold': hold.acquire, 'quiet': hold.quiet,
                        'rehold': lambda: hold.acquire(rehold=True),
                        'release': hold.release, 'check': hold.check}
             result = actions[args.action]()

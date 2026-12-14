@@ -86,6 +86,24 @@ CI_DEFER_ARGS=(--repo-root "$REPO_ROOT" --owner-repo "$OWNER_REPO" --pr "$PR"
   --maintainer "$MAINTAINER" --config "$SCRATCH/ci-defer.json" --state "$CI_HOLD_STATE")
 ```
 
+A default standalone loop (no `--defer-ci`, no `--orchestrated`) with no
+`ci:hold` label and no saved state at the current head first asks whether any
+configured workflow applies to this PR:
+
+```bash
+GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer-ci" \
+  applies "${CI_DEFER_ARGS[@]}" --head "$HEAD"
+```
+
+`applies` reads the PR and changes nothing: no label, no state file, no run.
+`CI_DEFER_APPLIES` lists the selected workflows and the loop continues with
+`hold`. `CI_DEFER_NOT_APPLICABLE` means every configured workflow has `paths`
+and none matches: that invocation uses ordinary CI and skips every hold
+operation. It exits nonzero with `BLOCKED` when a hold or same-head state
+exists, because that PR must resume with `--defer-ci`. Explicit and
+orchestrated deferral never run it; their `hold` refuses a PR that no deferred
+workflow covers.
+
 At the start of step 1, after binding its current remote head, run:
 
 ```bash
