@@ -247,9 +247,10 @@ which merely requests.
 
 The stack inherits the gate philosophy it was extracted from: agents that
 decide default to **no**; evidence outranks narrative; a merged PR is not gate
-evidence; activity metrics (commits, LOC, PR count) are never scores. gstack's
-auto-decide pipeline shape (autoplan/ship) is deliberately absent — the
-constraint this stack preserves is something empowered to decline.
+evidence; activity metrics (commits, LOC, PR count) are never scores.
+A dispatched `/next` batch delegates its plan,
+review and merge decisions to `/orchestrate` within verified scope. Standalone
+selection, triage, landing and wave approval boundaries remain unchanged.
 
 ## 7. Versioning
 

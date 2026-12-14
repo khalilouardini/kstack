@@ -123,6 +123,7 @@ half-day estimate, refuses to estimate what it cannot name),
 | Skill | Does | Enforcement |
 |---|---|---|
 | [`/wave`](tools/linear/wave/SKILL.md) | One fixed batch; opt-in streaming build/review | prompt-level checkpoints; script checks approval and final heads; cooperative process limits; Codex selection only |
+| [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Starts in the parent after the last authorized `/next` child launches. Reviews plans, resumes fixes, holds CI and merges in project-filtered triage order | Prompt-level, scoped to the dispatched builds and necessary dependent repairs |
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
 | [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code) |
@@ -141,7 +142,7 @@ half-day estimate, refuses to estimate what it cannot name),
 The implementation session keeps fixes; `/pr-loop` resolves a separate reviewer
 using the opposite engine and verified GitHub identities. The default route is
 Claude implementation with Codex review; Codex implementation can be reviewed
-by Claude. The human maintainer retains governance and merge authority. The loop
+by Claude. Batch merges use the verified maintainer account. The loop
 requires the configured CI
 checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`
 is an explicit exception for repositories without CI and is stated in the
@@ -190,7 +191,14 @@ is explicit; installing the skill does not enable continuous synchronization.
 
 ## Choose a workflow
 
-For one existing ticket, use `/next` and then `/dispatch-implementation`.
+For a single issue or parallel work, run `/next`. When its selected
+children launch, the same parent automatically runs `/orchestrate`.
+It reviews plans, requires a fresh round for every P0/P1, inspects repeated
+P2/P3 findings, and releases deferred CI on the final integrated head.
+It uses `/triage prs --project` with the selected project IDs before each
+merge. Resume an interrupted parent with `/orchestrate <journal-path>`.
+This needs a live parent with child messaging and the deferred CI protocol
+for repositories with CI.
 For a batch, `/wave plan` prepares plans and `/wave build` requires the recorded
 human approval. Claude Code runs the Workflow graph; Codex runs selection only.
 Legacy execution is the default; streaming build/review is an experimental opt-in
@@ -205,7 +213,7 @@ with separate worker, review, and local-test limits.
 
 `/next` resolves the projects to one combined batch, preserves each track's
 scope and gate, and proposes separate branch/worktree kickoffs. It creates
-nothing. `/triage` uses the project union intersected with the requested label
+nothing during selection. `/triage` uses the project union intersected with the requested label
 and writes a proposal with PR intent, current-head CI/review evidence, and
 merge lanes. Neither recommendation is merge authorization.
 
@@ -240,9 +248,10 @@ Inherited deliberately from the repo it was extracted from, which once carried
 27 open PRs, 80 unmerged branches and 55 worktrees — every one of which started
 as a good idea. The missing constraint was never idea generation.
 
-- **No auto-decide pipeline.** Nothing chains reviews and answers their
-  questions for you. Reviews surface decisions; you make them.
-- **`/land` stops at the PR.** Merging is a human decision.
+- **Selection alone authorizes no writes.** Once you dispatch a `/next` build
+  batch, its parent automatically runs `/orchestrate` through verified merges.
+  The parent must remain active and able to resume the same children.
+- **`/land` stops at the PR.** The batch parent handles authorized merges.
 - **The scope gate defaults to OUT.** An idea with no citation argues its way in.
 - **A merged PR is not gate evidence.** Shared verbatim by the retro and the
   release audit.

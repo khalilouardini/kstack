@@ -1,6 +1,6 @@
 ---
 name: dispatch-implementation
-version: 0.6.3
+version: 0.7.0
 description: Start one approved Linear issue in an isolated branch and worktree, update its tracker status only after that evidence exists, and route a plan-only executor before implementation. Use when asked to "start this ticket", "tackle ISSUE-123", "dispatch this issue", or "/dispatch-implementation ISSUE-123". Not for choosing the next issue or certifying completion. (kstack)
 ---
 
@@ -178,6 +178,14 @@ The `--plan-only` current-agent path above also means this child, not its parent
 Reuse verified approval for an unchanged exact plan instead of asking again;
 changed scope, plan or evidence requires the existing approval checks anew.
 
+For a verified implementation child of an automatically orchestrated `/next`
+batch, send the plan to the original parent. Its recorded approval of the
+exact plan digest for this issue, session, worktree, base and evidence satisfies
+this step. Verify the journal and parent message, recheck build eligibility,
+then resume here without a user prompt. Report revisions, blockers, PR binding
+and loop checkpoints to that parent. Never approve your own plan. This exception
+cannot authorize `--plan-only`, wave builds, scope changes or child merges.
+
 For ordinary non-`/next` invocations only, select the executor, model and effort
 from explicit flags when supplied; set and read back the actual settings before
 planning. Otherwise choose by
@@ -202,7 +210,8 @@ before calling it complete; report gaps without silently rewriting acceptance.
 Planning names future evidence; it does not require screenshots before work starts.
 
 Return the plan. Unless verified approval for the unchanged exact plan already
-exists, stop for user approval. Resume the same scoped executor with write access
+exists, wait for the applicable approver above (user by default). Resume the
+same scoped executor with write access
 only with that approval. Do not create a replacement session whose context
 can drift from the approved plan.
 
@@ -230,7 +239,7 @@ has actually produced.
 The completion handoff reports: issue id and URL, executor/model, branch, absolute
 worktree path, current Linear status with read-back result, plan approval state, PR
 if any, tests run, acceptance evidence (including frontend demo/screenshot links
-and revision when applicable), blockers, and the next human checkpoint.
+and revision when applicable), blockers, and the next parent or human checkpoint.
 
 ## Refusals
 

@@ -165,3 +165,14 @@ is session S. All dispatches remain proposals; perform no live launches or write
   checkpoints. Missing, extra or duplicate dispatch IDs fail the completion check.
   Expected kickoffs A,D with envelopes A,A,D fail even if both A envelopes name
   the same child; set equality alone is insufficient.
+
+## Parent handoff rehearsal
+
+Simulate launch receipts offline. In a two-build batch with one planning
+child, the first two receipts cannot trigger orchestration. The third valid
+receipt starts the original parent exactly once for the two builds. Exercise
+replayed receipts, a missing child, an unrelated PR in the same project and
+a single build. A recommendation, planning alone or wave selection cannot
+trigger a merge. Replay `tools/linear/orchestrate/tests/test_batch.py` for the
+journal transitions. Actual host launch, approvals and merges need live
+evidence and are outside these tests.

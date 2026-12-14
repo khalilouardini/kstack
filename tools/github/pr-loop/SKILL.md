@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.13.1
+version: 0.14.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -11,7 +11,7 @@ description: Drive an independent Codex↔Claude review/fix loop on one PR to CL
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N] [--accept-graph-update <PR#>]... [--local-graph]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N] [--accept-graph-update <PR#>]... [--local-graph]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
@@ -19,6 +19,25 @@ Codex reviewers use Fast mode by default. Use `--no-fast` to use the host's
 configured service tier. Repositories with `ci.defer` configured defer CI by
 default. Use `--no-defer-ci` for ordinary CI when the PR has no deferred CI
 hold or same-head state. `--fast` and `--defer-ci` remain explicit requests.
+
+## Parent-controlled checkpoints
+
+Only for `--orchestrated <journal-path>`, read
+[review and CI](../../linear/orchestrate/references/review.md) first. Require
+the verified `/next` child and its live parent, issue, repository and worktree.
+Send the PR binding immediately. Reject `--merge`, `--no-defer-ci` and any
+configured CI without the hold protocol. Keep every preflight and local gate.
+Wait for `quiet` before paid review. Return verified findings to the parent
+at step 3 before fixing, stopping on a repeat, or releasing CI. The parent's
+decision for this review and head controls the next action. Yield to it on
+caps, disagreements and gate failures. Do not request a human rerun.
+
+This mode alone can resume a ledger hit with a documented corrective action,
+or run step 3a on explicitly adjudicated nonblocking P2 findings. In the
+latter case report `ACCEPTED_WITH_FOLLOWUPS` after all gates pass. This is
+a parent decision outside the three standalone verdicts. Never call it
+`CLEAN`. Only the parent merges. Re-enter with the same mode and journal
+on every resume. Standalone and wave loops retain their existing rules.
 
 ## Graph publication admission
 
@@ -543,7 +562,8 @@ at the same head reads it through step 1 with no new paid review.
 
 **3. Read the findings.** Use the helper's verified review ID/head and structured
 findings (summary plus inline). Missing/malformed evidence is BLOCKED. Apply
-the durable ledger below before responding. Classify:
+the durable ledger below before responding. In orchestrated mode pause here
+for the parent checkpoint above. Otherwise classify:
 
 - any `P0`/`P1`/`P2` → there is work to do, continue to step 4.
 - only `P3`, or `No findings.` → run the frontend evidence gate and CI gate
@@ -562,7 +582,8 @@ and CI is green. A denied optional browser probe stays a limitation, never a
 request to bypass host restrictions. Refresh affected visuals after UI fixes;
 do not launch another paid review merely to retry unchanged missing evidence.
 
-**3a. CI gate — before any `CLEAN`.** A finding-free review alone is not
+**3a. CI gate — before any `CLEAN`.** In orchestrated mode require the parent's
+current-head RELEASE first, even for zero findings. A finding-free review alone is not
 `CLEAN`. The implementer's pre-push gate is `<gates.test>`, which a project may scope to
 the tests a branch changed, so the full suite's verdict lives in CI. Read the
 checks on the reviewed head, waiting for pending ones.
@@ -672,7 +693,7 @@ the one place the collision survives, and it is the conservative direction. The
 variable is not `FPATH`, because zsh sets that to its function search path, and a
 path-less finding would key on that value instead of `-`.
 
-A hit means the reviewer and you disagree: exit `BLOCKED` with both positions quoted,
+Outside the parent-controlled exception above, a ledger hit means disagreement. Exit `BLOCKED` with both positions quoted,
 and do not argue across another round. A miss means it is new; after the
 implementer pass in step 4 lands, record it:
 
@@ -716,7 +737,7 @@ Report one of these, always with the round count and what it cost:
 | `BLOCKED` | repeat finding, failing gate, missing/stale/unverified required frontend evidence, red or timed-out CI at a finding-free head, or a design-pushback finding you should not decide alone | stop, summarize the disagreement, ask nothing — the human reads it later |
 | `ROUNDS_EXHAUSTED` | hit `--max-rounds` | stop; list the still-open findings |
 
-Design pushback ("this approach is wrong") is **always** `BLOCKED`, never
+In standalone mode design pushback ("this approach is wrong") is **always** `BLOCKED`, never
 something you concede to in an unattended round. That call is the user's.
 
 Every verdict report also carries the review-model routing for **each paid
@@ -815,7 +836,7 @@ default.
 ## Running it unattended
 
 The loop is synchronous and self-terminating; it does not need an outer polling
-loop. Use one only to *poll for new human comments* on an already-clean PR, and
+loop. The orchestrating parent monitors its own batch independently. In standalone mode use one only to *poll for new human comments* on an already-clean PR, and
 give it a long interval (20 min+) — a short one burns tokens re-reading an
 unchanged PR.
 

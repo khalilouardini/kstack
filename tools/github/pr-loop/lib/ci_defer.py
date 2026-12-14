@@ -156,10 +156,17 @@ class Hold:
         return (run.get('event') == 'pull_request'
                 and any(p.get('number') == self.args.pr for p in run.get('pull_requests', [])))
 
-    def acquire(self):
+    def acquire(self, *, rehold=False):
         self.verify()
-        if (self.state and self.state.get('head') == self.args.head
-                and self.state.get('phase') in ('releasing', 'released')):
+        if rehold:
+            if not self.state or self.state.get('head') != self.args.head:
+                raise Blocked('rehold requires an owned state at the current head')
+            if self.state.get('phase') not in ('released', 'holding', 'acquiring'):
+                raise Blocked('reconcile the pending release before reholding')
+            if self.state['phase'] == 'released' and self.held():
+                raise Blocked('ci:hold was reapplied outside the controller')
+        elif (self.state and self.state.get('head') == self.args.head
+              and self.state.get('phase') in ('releasing', 'released')):
             # A same-head CI retry must not restart CI or buy another review.
             return self.release()
         if self.held() and self.state is None:
@@ -178,6 +185,7 @@ class Hold:
                           '-H', 'Accept: application/vnd.github.raw+json', raw=True)
             if not isinstance(raw, str) or '# kstack-defer-ci: ci:hold' not in raw:
                 raise Blocked(f'{name} has not opted into the ci:hold protocol')
+        self.verify()
         self.state = dict(owner_repo=self.args.owner_repo, pr=self.args.pr,
                           head=self.args.head, config=self.settings,
                           phase='acquiring', workflows=workflows)
@@ -201,6 +209,19 @@ class Hold:
                     cancelled.append(run['id'])
         self.verify()
         return dict(status='CI_HELD', label=self.settings['label'], cancelled=cancelled)
+
+    def quiet(self):
+        # A successful cancel request can precede actual job termination.
+        self.verify()
+        if (not self.state or self.state.get('head') != self.args.head
+                or self.state.get('phase') != 'holding' or not self.held()):
+            raise Blocked('no active owned CI hold at this head')
+        pending = [r['id'] for workflow in self.state['workflows'] for r in self.runs(workflow)
+                   if self.belongs(r) and r.get('status') != 'completed']
+        self.verify()
+        if not self.held():
+            raise Blocked('ci:hold disappeared during the check')
+        return dict(status='CI_PENDING' if pending else 'CI_HELD', pending=pending)
 
     def release(self):
         self.verify()
@@ -281,7 +302,7 @@ class Hold:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['hold', 'release', 'check'])
+    parser.add_argument('action', choices=['hold', 'quiet', 'rehold', 'release', 'check'])
     parser.add_argument('--repo-root', type=Path, required=True)
     parser.add_argument('--owner-repo', required=True)
     parser.add_argument('--pr', type=int, required=True)
@@ -301,7 +322,10 @@ def main():
             except BlockingIOError as exc:
                 raise Blocked('another CI hold operation owns this PR state') from exc
             hold = Hold(args)
-            result = {'hold': hold.acquire, 'release': hold.release, 'check': hold.check}[args.action]()
+            actions = {'hold': hold.acquire, 'quiet': hold.quiet,
+                       'rehold': lambda: hold.acquire(rehold=True),
+                       'release': hold.release, 'check': hold.check}
+            result = actions[args.action]()
         print(json.dumps(result))
     except (Blocked, OSError, ValueError, KeyError, TypeError) as exc:
         print(json.dumps(dict(status='BLOCKED', reason=str(exc))))
