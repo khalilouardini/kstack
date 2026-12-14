@@ -75,6 +75,9 @@ review_engines:                  # account→engine mapping; does not infer from
 claude_review_model:             # Claude review rounds only; no Codex flags
   slug: sonnet                  # null/missing → sonnet (alias, not immutable revision)
   effort: high                  # null/missing → high
+fix_self_check:                 # pr-loop step 4a; null/missing → off
+  enabled: <true|false|null>    # true → the implementer checks its own fixes before a push
+  min_changed_lines: <int|null> # fix-diff size from which a fresh reader runs; null → 10
 ci:
   checks: <required|all|none>   # PR checks /pr-loop needs green before CLEAN
   defer: null                 # optional --defer-ci protocol; see pr-loop reference
@@ -151,7 +154,15 @@ the base lane unless `--model` explicitly pins Astra. Raw size triggers are
 disabled by default because generated data and fixtures can inflate them.
 `--model gpt-6-luna --effort high` is the economy override. The skill states
 the resolved model, effort, and where each came from in its report, so the
-default is never silent.
+default is never silent. `escalate_paths: ['*']` matches every changed path,
+which sends each PR's first review to the escalated model.
+
+`fix_self_check` is opt-in and off when missing or null, so an existing
+repository's loops do not change. When `enabled` is `true`, the implementer in
+`/pr-loop` looks for each fixed defect elsewhere in the PR's diff and, from
+`min_changed_lines` (default 10, announced) changed lines, has one
+fresh-context subagent reread the fix diff before the push. It posts nothing
+and replaces no review.
 
 The review skills share `tools/github/pr-loop/references/routing.md`: resolve
 implementation from complete commit attribution, with a legacy bot-opener

@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.14.0
+version: 0.15.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -144,6 +144,16 @@ JSON object when it does: those logins replace the block, and the final report s
   --effort high` for a lower-cost pass, or explicitly pin Astra when another
   deep review is warranted. The default is never silent — the per-round
   resolution and final report both state the resolved pair and its source.
+  To send every PR's first review to the escalated model, set
+  `escalate_paths: ['*']`: under fnmatch `*` also crosses `/`, so it matches
+  any changed path. Later heads still return to the base lane.
+
+- **`fix_self_check.enabled` and `fix_self_check.min_changed_lines`**: an
+  opt-in check the implementer runs on its own fixes in step 4a, before
+  anything is pushed. Missing, null or `false` → off, and step 4 runs exactly
+  as before. `true` → step 4a applies; `min_changed_lines` missing or null →
+  10, and it must be a positive integer. The final report states, for each fix
+  round, whether the check ran, was below the threshold, or was off.
 
 Missing `.agents/stack.yml` altogether → refuse and name the file.
 
@@ -631,6 +641,33 @@ review-comments gates acquire the `local-tests` permit.
 If `<gates.lint>` or `<gates.test>` fails after your fixes, you get **one**
 repair attempt. Still failing → push nothing further, exit `BLOCKED`.
 
+**4a. Self-check the fixes, only when `fix_self_check.enabled` is `true`.**
+This runs inside step 4: after the fixes are written, before the
+`<gates.lint> && <gates.test>` gate and the pre-push guard. It posts nothing on
+GitHub, costs no paid review, and never replaces one. In orchestrated mode it
+applies to the fixes the parent's decision asked for.
+
+- **Fix the class, not the instance.** For each finding fixed in this round,
+  search the PR's own diff (merge base to the working tree) for the same defect
+  elsewhere and fix every occurrence in this pass. The thread reply names the
+  other places fixed, or says that none was found. Stay inside the PR's diff:
+  the same defect in code the PR does not change is one line in the reply,
+  never a fix.
+- **One fresh reader.** Count the fix diff against the reviewed head
+  (`git diff --numstat "$HEAD"`, additions plus deletions, uncommitted changes
+  included). Below `min_changed_lines`, skip this part. Otherwise hand one
+  fresh-context subagent of the implementation engine this round's findings and
+  that diff, nothing else, and ask only for defects it can tie to a line: a fix
+  that is incomplete, a caller or contract the fix breaks, a new edge case, a
+  missing or wrong test. Check each answer against the code and fix what you
+  confirm. Run it once per round: no second subagent pass on the corrections.
+  A host that cannot start a subagent skips this part and the report says so.
+
+Why: later rounds mostly review the previous fixes. On 74 PRs of one consuming
+repository (292 paid reviews), about half of the findings raised from round 2
+on sat on lines changed since the previous review, and each extra round cost a
+five-minute review plus a ten-minute fix pass.
+
 **5. Loop guard — against the ledger, not against memory.** The comparison is
 "have I *already answered* this finding", and the answer has to outlive the
 process. `$SCRATCH` does not: it is per-invocation temporary storage, so a later
@@ -716,6 +753,10 @@ trigger: bin/install); round 2: gpt-6.2-sol / high (follow-up); fast requested:
 no"*.
 Without it the escalation is invisible and the next reader cannot tell a cheap
 round from an expensive one.
+
+When `fix_self_check.enabled` is `true`, every verdict report also carries one
+line per fix round: the fix diff's size, whether the fresh reader ran or was
+below `min_changed_lines`, and how many of its points were confirmed and fixed.
 
 Every verdict report also carries the implementation/reviewer engines and accounts,
 provenance source, final reviewed SHA and submitted review URL/ID, plus the `--any-author` exception if it was used,
