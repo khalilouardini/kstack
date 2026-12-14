@@ -100,7 +100,9 @@ GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer
 `hold`. `CI_DEFER_NOT_APPLICABLE` means every configured workflow has `paths`
 and none matches: that invocation uses ordinary CI and skips every hold
 operation. It exits nonzero with `BLOCKED` when a hold or same-head state
-exists, because that PR must resume with `--defer-ci`. Explicit and
+exists, because that PR must resume with `--defer-ci`. State saved for an older
+head does not change the answer, even when `ci.defer` has changed since; only
+`hold` and the later actions compare the saved configuration. Explicit and
 orchestrated deferral never run it; their `hold` refuses a PR that no deferred
 workflow covers.
 

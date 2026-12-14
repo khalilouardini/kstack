@@ -107,7 +107,7 @@ class Hold:
             result.extend(items)
         return result
 
-    def verify(self):
+    def verify(self, *, configuration=True):
         if self.api('user').get('login', '').casefold() != self.args.maintainer.casefold():
             raise Blocked('CI holds require the verified maintainer token')
         self.pr = self.api(f'{self.prefix}/pulls/{self.args.pr}')
@@ -118,7 +118,7 @@ class Hold:
         if self.state is not None:
             if (self.state.get('owner_repo') != self.args.owner_repo
                     or self.state.get('pr') != self.args.pr
-                    or self.state.get('config') != self.settings):
+                    or (configuration and self.state.get('config') != self.settings)):
                 raise Blocked('CI hold state belongs to a different PR or configuration')
 
     def held(self):
@@ -143,11 +143,13 @@ class Hold:
     def applies(self):
         # Read-only: a default standalone loop asks this before its first hold and
         # keeps ordinary CI when no configured workflow's paths match the PR.
-        self.verify()
+        # State saved for an older head may predate a ci.defer change; only
+        # acquiring or resuming a hold compares the saved configuration.
+        self.verify(configuration=False)
         if self.held() or (self.state and self.state.get('head') == self.args.head):
             raise Blocked('a CI hold or same-head deferred state exists; resume with --defer-ci')
         selected = self.applicable()
-        self.verify()
+        self.verify(configuration=False)
         return dict(status='CI_DEFER_APPLIES' if selected else 'CI_DEFER_NOT_APPLICABLE',
                     workflows=selected)
 

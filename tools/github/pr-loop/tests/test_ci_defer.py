@@ -337,6 +337,23 @@ class DeferredCITests(unittest.TestCase):
         self.github.head = self.args.head = OTHER
         self.assertEqual(self.controller().applies()['status'], 'CI_DEFER_APPLIES')
 
+    def test_applies_ignores_an_older_heads_state_under_changed_filters(self):
+        self.args.config.write_text(json.dumps(dict(label='ci:hold', workflows=[
+            dict(file='docs.yml', paths=['handbook/**'])])))
+        self.github.files = [dict(filename='handbook/guide.md')]
+        self.release()  # released state at HEAD, saved under the old filters
+        self.docs_only()
+        self.github.files = [dict(filename='src/app.py')]
+        self.github.head = self.args.head = OTHER
+        self.assertEqual(self.controller().applies(),
+                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.acquire()  # a hold still needs the configuration it was saved under
+        state = json.loads(self.args.state.read_text())
+        self.args.state.write_text(json.dumps(state | {'pr': 17}))
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.controller().applies()
+
     def test_applies_is_a_command_line_action(self):
         self.docs_only()
         argv = ['defer-ci', 'applies', '--repo-root', str(self.root), '--owner-repo',
