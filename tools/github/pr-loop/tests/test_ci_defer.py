@@ -134,6 +134,47 @@ class DeferredCITests(unittest.TestCase):
         self.assertEqual(cancelled, ['repos/example/repo/actions/runs/1/cancel',
                                      'repos/example/repo/actions/runs/4/cancel'])
 
+    def test_quiet_waits_for_cancellation_and_checks_ownership(self):
+        with self.assertRaises(Blocked):
+            self.controller().quiet()
+        self.github.runs = [run(11, status='in_progress'), run(12, pr=17, status='queued')]
+        self.acquire()
+        self.assertEqual(self.controller().quiet(), dict(status='CI_PENDING', pending=[11]))
+        self.github.runs[0]['status'] = 'completed'
+        self.assertEqual(self.controller().quiet()['status'], 'CI_HELD')
+        self.github.labels.remove('ci:hold')
+        with self.assertRaises(Blocked):
+            self.controller().quiet()
+
+    def test_rehold_before_pushing_repair_then_release_new_head(self):
+        self.release()
+        self.publish(conclusion='failure')
+        with self.assertRaises(Blocked):
+            self.controller().check()
+        self.assertEqual(self.acquire()['status'], 'CI_RELEASED')
+        self.assertEqual(self.controller().acquire(rehold=True)['status'], 'CI_HELD')
+        self.assertIn('ci:hold', self.github.labels)
+        self.assertEqual(self.controller().quiet()['status'], 'CI_HELD')
+        self.args.head = self.github.head = OTHER
+        self.acquire()
+        self.controller().release()
+        self.publish(number=21, head=OTHER)
+        self.assertEqual(self.controller().check()['runs'][0]['run_id'], 21)
+
+    def test_rehold_never_adopts_an_unowned_hold_or_ambiguous_release(self):
+        with self.assertRaises(Blocked):
+            self.controller().acquire(rehold=True)
+        self.acquire()
+        self.github.crash_after_delete = True
+        with self.assertRaises(Blocked):
+            self.controller().release()
+        with self.assertRaises(Blocked):
+            self.controller().acquire(rehold=True)
+        self.controller().release()
+        self.github.labels.append('ci:hold')
+        with self.assertRaises(Blocked):
+            self.controller().acquire(rehold=True)
+
     def test_pending_until_new_released_run_registers(self):
         self.release()
         result = self.controller().check()

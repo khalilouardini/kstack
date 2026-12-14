@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+`/orchestrate` starts in the parent after a direct `/next` batch launches.
+It approves exact plans, arbitrates review findings, holds CI until final
+integration, tracks dependent repairs and verifies merges in `/triage` order.
+Standalone dispatch and wave approval rules remain unchanged.
+
 `summarize-change` 0.4.0 uses an intent paragraph, a few main-change and eval
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.

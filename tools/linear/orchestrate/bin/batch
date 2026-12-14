@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Replay a parent's local batch journal. No credentials, subprocesses or external writes."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def string(event, field):
+    value = event.get(field)
+    require(isinstance(value, str) and value.strip() == value and value, f'invalid {field}')
+    return value
+
+
+def number(event, field):
+    value = event.get(field)
+    require(type(value) is int and value > 0, f'invalid {field}')
+    return value
+
+
+def sha(event, field='head'):
+    value = string(event, field)
+    require(re.fullmatch('[a-f0-9]{40}', value), f'invalid {field}')
+    return value
+
+
+def add_track(tracks, event, after=None):
+    issue, child = string(event, 'issue'), string(event, 'child')
+    project = string(event, 'project')
+    require(issue not in tracks and all(t['child'] != child for t in tracks.values()),
+            'duplicate issue or child')
+    if after:
+        require(project == tracks[after]['project'], 'fix outside source project')
+    tracks[issue] = dict(child=child, project=project, after=after,
+                         action='PLAN', rounds=0, streak=0, seen=[], reviews={})
+
+
+def invalidate_release(track):
+    for field in ('decision', 'base', 'ci'):
+        track.pop(field, None)
+
+
+def observe(track, event):
+    """Use the verified run-review result. Re-reading a review never adds a round."""
+    review = event['review']
+    head, rid = sha(review), number(review, 'review_id')
+    require(head == track['head'], 'stale review')
+    findings = review['findings']
+    require(isinstance(findings, list), 'missing findings')
+    priorities, keys = [], []
+    for finding in findings:
+        priority = finding['priority']
+        require(type(priority) is int and 0 <= priority <= 3, 'unknown severity')
+        priorities.append(priority)
+        title = ' '.join(string(finding, 'title').lower().split()).rstrip(' .!?:,')
+        keys.append((string(finding, 'path'), title))
+    worst = min(priorities, default=4)
+    require(review['status'] == ('FINDINGS' if worst <= 2 else 'REVIEW_CLEAR'),
+            'contradictory verdict')
+    signature = (rid, priorities, keys)
+    if head in track['reviews']:
+        require(track['reviews'][head] == signature, 'conflicting review at this head')
+        if track['action'] == 'REVIEW':
+            track['action'] = track['review_action']
+        return
+    require(track['action'] == 'REVIEW', 'bind the new head before reviewing')
+    require(all(v[0] != rid for v in track['reviews'].values()), 'review ID reused on another head')
+    track['reviews'][head] = signature
+    track['rounds'] += 1
+    track['streak'] = track['streak'] + 1 if worst in (2, 3) else 0
+    repeat = any(k in track['seen'] for k in keys)
+    track['seen'].extend(keys)
+    if worst <= 1:
+        action = 'FIX_AND_REREVIEW'
+    elif worst == 2 and not repeat and track['streak'] < 3:
+        action = 'FIX_AND_REREVIEW'
+    elif findings:
+        action = 'ARBITRATE'
+    else:
+        action = 'CHECK_ORDER'
+    track.update(action=action, review_action=action, review_id=rid, priorities=priorities, repeat=repeat)
+
+
+def apply(tracks, event):
+    kind, issue = string(event, 'event'), string(event, 'issue')
+    if kind == 'fix':
+        after = string(event, 'after')
+        require(after in tracks, 'unknown source issue')
+        string(event, 'evidence')
+        add_track(tracks, event, after)
+        return
+    track = tracks[issue]
+    require(track['child'] == string(event, 'child'), 'wrong child')
+    require(track['action'] != 'MERGED', 'already merged')
+    if kind == 'plan':
+        require(not track['after'] or tracks[track['after']]['action'] == 'MERGED',
+                'prerequisite not merged')
+        digest = string(event, 'digest')
+        require(re.fullmatch('[a-f0-9]{64}', digest), 'invalid plan digest')
+        string(event, 'evidence')
+        if track.get('digest') == digest:
+            return
+        invalidate_release(track)
+        track['digest'] = digest
+        if track['action'] != 'REPAIR':
+            track['action'] = 'BUILD'
+        return
+    require('digest' in track, 'plan not approved')
+    pr, head = number(event, 'pr'), sha(event)
+    if kind == 'bind':
+        branch = string(event, 'branch')
+        require(all(t is track or (t.get('pr') != pr and t.get('branch') != branch)
+                    for t in tracks.values()), 'duplicate PR or branch')
+        require(track.get('pr', pr) == pr and track.get('branch', branch) == branch,
+                'changed PR or branch')
+        if track.get('head') == head:
+            if track['action'] == 'BUILD':
+                track['action'] = 'REVIEW'
+            return
+        require(head not in track['reviews'], 'previously reviewed head, reconcile before reuse')
+        track.update(pr=pr, branch=branch, head=head, action='REVIEW')
+        invalidate_release(track)
+        for field in ('review_id', 'review_action', 'priorities', 'repeat'):
+            track.pop(field, None)
+        return
+    require((pr, head) == (track['pr'], track['head']), 'PR or head changed')
+    if kind == 'review':
+        observe(track, event)
+        return
+    require(number(event, 'review_id') == track['review_id'], 'review changed')
+    evidence = string(event, 'evidence')
+    if kind == 'repair':
+        require(track['action'] in ('VERIFY_CI', 'RECHECK_MERGE'), 'no release to invalidate')
+        invalidate_release(track)
+        track['action'] = 'REPAIR'
+    elif kind == 'arbitrate':
+        require(track['action'] == 'FIX_AND_REREVIEW' and min(track['priorities']) == 2,
+                'early arbitration requires P2 without P0 or P1')
+        track['action'] = 'ARBITRATE'
+    elif kind == 'release':
+        require(track['action'] in ('CHECK_ORDER', 'ARBITRATE'), 'further review required')
+        if track['priorities']:
+            dispositions = event['dispositions']
+            require(isinstance(dispositions, list) and len(dispositions) == len(track['priorities']),
+                    'account for every finding in review order')
+            for item in dispositions:
+                require(item['result'] in ('disproved', 'backlog', 'dependent_fix'),
+                        'unresolved finding')
+                string(item, 'evidence')
+                if item['result'] == 'dependent_fix':
+                    require(tracks[string(item, 'issue')]['after'] == issue, 'fix missing from batch')
+        track.update(action='VERIFY_CI', decision=evidence, base=sha(event, 'base'))
+    elif kind == 'green':
+        require(track['action'] == 'VERIFY_CI' and track['base'] == sha(event, 'base'),
+                'release or base changed')
+        track.update(action='RECHECK_MERGE', ci=evidence)
+    elif kind == 'merged':
+        require(track['action'] == 'RECHECK_MERGE' and track['base'] == sha(event, 'base'),
+                'merge gates missing or base changed')
+        track.update(action='MERGED', merge=sha(event, 'merge'), reachability=evidence)
+    else:
+        raise ValueError('unknown event')
+
+
+def replay(events):
+    start = events[0]
+    require(start['event'] == 'start', 'missing start event')
+    tracks = {}
+    for item in start['tracks']:
+        add_track(tracks, item)
+    require(tracks and sorted(tracks) == sorted(start['selected']), 'incomplete dispatch')
+    parent = string(start, 'parent')
+    for event in events[1:]:
+        apply(tracks, event)
+    require(all(t['child'] != parent for t in tracks.values()), 'parent cannot be child')
+    projects = sorted({t['project'] for t in tracks.values() if t['action'] != 'MERGED'})
+    return dict(parent=parent, repo=string(start, 'repo'),
+                complete=all(t['action'] == 'MERGED' for t in tracks.values()),
+                projects=projects, tracks={k: {f: v for f, v in t.items() if f not in ('seen', 'reviews', 'review_action')}
+                                           for k, t in tracks.items()})
+
+
+def journal(path, event=None):
+    with path.with_suffix('.lock').open('a+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        events = json.loads(path.read_text()) if path.exists() else []
+        require(isinstance(events, list), 'invalid journal')
+        write = event is not None and (not events or events[-1] != event)
+        if write:
+            events.append(event)
+        require(events, 'missing batch')
+        result = replay(events)
+        if write:
+            with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
+                json.dump(events, out, indent=2)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(out.name, path)
+        return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('journal', type=Path)
+    parser.add_argument('event', nargs='?', type=argparse.FileType('r'))
+    args = parser.parse_args()
+    try:
+        data = json.load(args.event) if args.event else None
+        if args.event:
+            require(isinstance(data, dict), 'expected an event object')
+        print(json.dumps(journal(args.journal, data), indent=2))
+    except (ValueError, KeyError, TypeError, IndexError, OSError, AttributeError) as error:
+        sys.exit(f'BLOCKED: {error}')

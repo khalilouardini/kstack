@@ -111,5 +111,6 @@ membership; never reinterpret them as version 2. `selection_version: 1` exists
 only for legacy caller compatibility and fixture replay, not a new user flag.
 
 On Codex without Workflow, render both queues and capacity evidence but do not
-dispatch from wave. Direct next remains read-only. Existing human plan/merge
-checkpoints and graph source flags remain required on supported execution hosts.
+dispatch from wave. Direct next selection remains read-only. The launched
+batch handoff to `/orchestrate` keeps graph source flags and does not change
+wave's human approval checkpoints.

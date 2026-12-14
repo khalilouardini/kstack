@@ -1,5 +1,12 @@
 # Project orchestration graph
 
+**Launched batches.** [`/orchestrate`](tools/linear/orchestrate/SKILL.md)
+implements the narrower, session-bound path for a dispatched `/next` batch.
+Its parent approves exact plans, continues review after caps and merges the
+verified set without per-plan or per-merge prompts. The experimental
+project-wide controller and human checkpoints described below apply outside
+that path. Explicit human-owned project decisions and release gates still hold.
+
 Status: experimental workflow specification, 2026-10-06. This is the reusable
 project-level template. It describes the requested controller; it does not install
 one or change `/wave`'s existing approval behavior.
