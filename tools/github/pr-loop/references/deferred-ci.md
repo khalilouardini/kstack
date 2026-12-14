@@ -9,6 +9,7 @@ paused by this protocol.
 
 This mode supports same-repository PR heads. Fork heads are rejected before
 label mutations because GitHub can omit their PR association from workflow runs.
+A default loop on a fork head therefore uses ordinary CI.
 
 ## Repository setup
 
@@ -97,14 +98,14 @@ GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer
 
 `applies` reads the PR and changes nothing: no label, no state file, no run.
 `CI_DEFER_APPLIES` lists the selected workflows and the loop continues with
-`hold`. `CI_DEFER_NOT_APPLICABLE` means every configured workflow has `paths`
-and none matches: that invocation uses ordinary CI and skips every hold
-operation. It exits nonzero with `BLOCKED` when a hold or same-head state
+`hold`. `CI_DEFER_NOT_APPLICABLE` carries a `reason`: every configured workflow
+has `paths` and none matches, or the PR head is a fork. That invocation uses
+ordinary CI and skips every hold operation. It exits nonzero with `BLOCKED` when a hold or same-head state
 exists, because that PR must resume with `--defer-ci`. State saved for an older
 head does not change the answer, even when `ci.defer` has changed since; only
 `hold` and the later actions compare the saved configuration. Explicit and
-orchestrated deferral never run it; their `hold` refuses a PR that no deferred
-workflow covers.
+orchestrated deferral never run it; their `hold` refuses a fork head and a PR
+that no deferred workflow covers.
 
 At the start of step 1, after binding its current remote head, run:
 

@@ -18,6 +18,8 @@ from review_runtime import Blocked
 
 HEAD = 'a' * 40
 OTHER = 'b' * 40
+NOT_APPLICABLE = dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[],
+                      reason='no configured workflow matches this PR')
 
 
 def run(number=20, head=HEAD, pr=16, status='completed', conclusion='success', workflow='tests.yml'):
@@ -55,7 +57,8 @@ class GitHub:
         if url == 'user':
             value = dict(login=self.login)
         elif url.endswith('/pulls/16'):
-            value = dict(state='open', head=dict(sha=self.head, ref='feature', repo=dict(full_name=self.head_repo)),
+            value = dict(state='open', head=dict(sha=self.head, ref='feature',
+                                                 repo=self.head_repo and dict(full_name=self.head_repo)),
                          changed_files=len(self.files) if self.changed_files is None else self.changed_files)
         elif url.endswith('/pulls/16/files'):
             value = self.files
@@ -316,7 +319,7 @@ class DeferredCITests(unittest.TestCase):
     def test_applies_reports_an_empty_workflow_set_without_holding(self):
         self.docs_only()
         self.assertEqual(self.controller().applies(),
-                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+                         NOT_APPLICABLE)
         self.assertEqual(self.github.labels, ['backend'])
         self.assertFalse(self.args.state.exists())
         self.assertFalse(any(payload or '--method' in args for args, payload in self.github.calls))
@@ -346,13 +349,26 @@ class DeferredCITests(unittest.TestCase):
         self.github.files = [dict(filename='src/app.py')]
         self.github.head = self.args.head = OTHER
         self.assertEqual(self.controller().applies(),
-                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+                         NOT_APPLICABLE)
         with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
             self.acquire()  # a hold still needs the configuration it was saved under
         state = json.loads(self.args.state.read_text())
         self.args.state.write_text(json.dumps(state | {'pr': 17}))
         with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
             self.controller().applies()
+
+    def test_applies_keeps_ordinary_ci_for_a_fork_head(self):
+        self.github.head_repo = 'a-fork/repo'
+        fork = NOT_APPLICABLE | {'reason': 'deferred CI supports same-repository PR heads only'}
+        self.assertEqual(self.controller().applies(), fork)  # tests.yml would apply
+        self.docs_only()
+        self.assertEqual(self.controller().applies(), fork)  # no workflow matches
+        self.assertFalse(self.args.state.exists())
+        with self.assertRaisesRegex(Blocked, 'same-repository'):
+            self.acquire()  # a hold still needs a same-repository head
+        self.assertEqual(self.github.labels, ['backend'])
+        self.github.head_repo = None  # a deleted fork reports no head repository
+        self.assertEqual(self.controller().applies(), fork)
 
     def test_applies_is_a_command_line_action(self):
         self.docs_only()
@@ -363,7 +379,7 @@ class DeferredCITests(unittest.TestCase):
                 patch('sys.argv', argv), patch('sys.stdout', new_callable=io.StringIO) as output:
             main()
         self.assertEqual(json.loads(output.getvalue()),
-                         dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[]))
+                         NOT_APPLICABLE)
         self.assertFalse(self.args.state.exists())
 
     def test_path_selection_matches_github_single_and_recursive_stars(self):

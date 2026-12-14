@@ -107,18 +107,24 @@ class Hold:
             result.extend(items)
         return result
 
-    def verify(self, *, configuration=True):
+    def fork_head(self):
+        repo = self.pr['head'].get('repo') or {}
+        return repo.get('full_name', '').casefold() != self.args.owner_repo.casefold()
+
+    def verify(self, *, hold=True):
+        # hold=False is the read-only applicability check: it never acquires or
+        # resumes a hold, so it skips the two requirements that only a hold has.
         if self.api('user').get('login', '').casefold() != self.args.maintainer.casefold():
             raise Blocked('CI holds require the verified maintainer token')
         self.pr = self.api(f'{self.prefix}/pulls/{self.args.pr}')
         if self.pr.get('state') != 'open' or self.pr['head']['sha'] != self.args.head:
             raise Blocked('CI_HEAD_MOVED: PR is closed or its head changed')
-        if self.pr['head'].get('repo', {}).get('full_name', '').casefold() != self.args.owner_repo.casefold():
+        if hold and self.fork_head():
             raise Blocked('deferred CI supports same-repository PR heads only')
         if self.state is not None:
             if (self.state.get('owner_repo') != self.args.owner_repo
                     or self.state.get('pr') != self.args.pr
-                    or (configuration and self.state.get('config') != self.settings)):
+                    or (hold and self.state.get('config') != self.settings)):
                 raise Blocked('CI hold state belongs to a different PR or configuration')
 
     def held(self):
@@ -144,14 +150,19 @@ class Hold:
         # Read-only: a default standalone loop asks this before its first hold and
         # keeps ordinary CI when no configured workflow's paths match the PR.
         # State saved for an older head may predate a ci.defer change; only
-        # acquiring or resuming a hold compares the saved configuration.
-        self.verify(configuration=False)
+        # acquiring or resuming a hold compares the saved configuration. A fork
+        # head cannot be held at all, so it keeps ordinary CI too.
+        self.verify(hold=False)
         if self.held() or (self.state and self.state.get('head') == self.args.head):
             raise Blocked('a CI hold or same-head deferred state exists; resume with --defer-ci')
-        selected = self.applicable()
-        self.verify(configuration=False)
-        return dict(status='CI_DEFER_APPLIES' if selected else 'CI_DEFER_NOT_APPLICABLE',
-                    workflows=selected)
+        if self.fork_head():
+            selected, reason = [], 'deferred CI supports same-repository PR heads only'
+        else:
+            selected, reason = self.applicable(), 'no configured workflow matches this PR'
+        self.verify(hold=False)
+        if selected:
+            return dict(status='CI_DEFER_APPLIES', workflows=selected)
+        return dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[], reason=reason)
 
     def save(self):
         self.state_file.parent.mkdir(parents=True, exist_ok=True)

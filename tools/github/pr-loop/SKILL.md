@@ -474,8 +474,9 @@ A default hold needs an applicable workflow. Only when `DEFER_CI_MODE=auto`,
 the loop is standalone, and the inspection above found neither a `ci:hold`
 label nor saved state at the current head, run the reference's `applies`
 command at the bound head before the first `hold`. `CI_DEFER_NOT_APPLICABLE`
-means no configured workflow's `paths` match this PR: set `DEFER_CI=false` for
-this invocation, use the ordinary CI gate and say so in the report.
+means no hold can apply, because no configured workflow's `paths` match this PR
+or its head is a fork: set `DEFER_CI=false` for this invocation, use the
+ordinary CI gate and quote the result's `reason` in the report.
 `CI_DEFER_APPLIES` keeps the hold. A nonzero result blocks. Explicit
 `--defer-ci` and `--orchestrated` runs skip this check, so `hold` still refuses
 a PR that no deferred workflow covers.
