@@ -107,35 +107,71 @@ class Hold:
             result.extend(items)
         return result
 
-    def verify(self):
+    def fork_head(self):
+        repo = self.pr['head'].get('repo') or {}
+        return repo.get('full_name', '').casefold() != self.args.owner_repo.casefold()
+
+    def verify(self, *, hold=True):
+        # hold=False is the read-only applicability check: it never acquires or
+        # resumes a hold, so it skips the two requirements that only a hold has.
         if self.api('user').get('login', '').casefold() != self.args.maintainer.casefold():
             raise Blocked('CI holds require the verified maintainer token')
         self.pr = self.api(f'{self.prefix}/pulls/{self.args.pr}')
         if self.pr.get('state') != 'open' or self.pr['head']['sha'] != self.args.head:
             raise Blocked('CI_HEAD_MOVED: PR is closed or its head changed')
-        if self.pr['head'].get('repo', {}).get('full_name', '').casefold() != self.args.owner_repo.casefold():
+        if hold and self.fork_head():
             raise Blocked('deferred CI supports same-repository PR heads only')
         if self.state is not None:
             if (self.state.get('owner_repo') != self.args.owner_repo
                     or self.state.get('pr') != self.args.pr
-                    or self.state.get('config') != self.settings):
+                    or (hold and self.state.get('config') != self.settings
+                        and not self.finished_elsewhere())):
                 raise Blocked('CI hold state belongs to a different PR or configuration')
 
     def held(self):
         labels = self.records(f'{self.prefix}/issues/{self.args.pr}/labels?per_page=100')
         return any(v['name'] == self.settings['label'] for v in labels)
 
-    def workflows(self):
+    def finished_elsewhere(self):
+        # State that finished at an older head pins nothing: its label is gone
+        # and its runs belong to code that is no longer the PR head. An active
+        # hold, a pending release and same-head state keep their configuration.
+        return (self.state.get('head') != self.args.head
+                and self.state.get('phase') in ('released', 'abandoned')
+                and not self.held())
+
+    def applicable(self):
         changes = self.records(f'{self.prefix}/pulls/{self.args.pr}/files?per_page=100')
         if len(changes) != self.pr.get('changed_files'):
             raise Blocked('complete PR file pagination is required to select deferred workflows')
         filenames = [v[k] for v in changes for k in ('filename', 'previous_filename') if k in v]
-        selected = [v['file'] for v in self.settings['workflows']
-                    if v.get('paths') is None or any(path_pattern(pattern).fullmatch(name)
-                                                    for name in filenames for pattern in v['paths'])]
+        return [v['file'] for v in self.settings['workflows']
+                if v.get('paths') is None or any(path_pattern(pattern).fullmatch(name)
+                                                for name in filenames for pattern in v['paths'])]
+
+    def workflows(self):
+        selected = self.applicable()
         if not selected:
             raise Blocked('no deferred workflow applies to this PR')
         return selected
+
+    def applies(self):
+        # Read-only: a default standalone loop asks this before its first hold and
+        # keeps ordinary CI when no configured workflow's paths match the PR.
+        # State saved for an older head may predate a ci.defer change; only
+        # acquiring or resuming a hold compares the saved configuration. A fork
+        # head cannot be held at all, so it keeps ordinary CI too.
+        self.verify(hold=False)
+        if self.held() or (self.state and self.state.get('head') == self.args.head):
+            raise Blocked('a CI hold or same-head deferred state exists; resume with --defer-ci')
+        if self.fork_head():
+            selected, reason = [], 'deferred CI supports same-repository PR heads only'
+        else:
+            selected, reason = self.applicable(), 'no configured workflow matches this PR'
+        self.verify(hold=False)
+        if selected:
+            return dict(status='CI_DEFER_APPLIES', workflows=selected)
+        return dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[], reason=reason)
 
     def save(self):
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -171,7 +207,12 @@ class Hold:
             return self.release()
         if self.held() and self.state is None:
             raise Blocked('ci:hold already exists without this controller\'s durable state')
-        workflows = self.workflows()
+        workflows = self.applicable()
+        if not workflows:
+            if (not rehold and self.state and self.state.get('phase') == 'holding'
+                    and self.state.get('head') != self.args.head):
+                return self.abandon()
+            raise Blocked('no deferred workflow applies to this PR')
         try:
             label = self.api(f'{self.prefix}/labels/{quote(self.settings["label"], safe="")}')
         except Blocked as exc:
@@ -209,6 +250,23 @@ class Hold:
                     cancelled.append(run['id'])
         self.verify()
         return dict(status='CI_HELD', label=self.settings['label'], cancelled=cancelled)
+
+    def abandon(self):
+        # A fix removed the last path a deferred workflow covers. The label this
+        # controller holds from the previous head now holds nothing, and release
+        # cannot remove it because the state is pinned to that head. Removing it
+        # starts no deferred run: none applies to this head.
+        if self.held():
+            self.api(f'{self.prefix}/issues/{self.args.pr}/labels/{quote(self.settings["label"], safe="")}',
+                     'DELETE')
+        if self.held():
+            raise Blocked('ci:hold is still present after removal')
+        self.state['phase'] = 'abandoned'  # keeps the head the hold was acquired at
+        self.save()
+        self.verify()
+        return dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[],
+                    reason='no configured workflow matches this PR',
+                    removed_label=self.settings['label'])
 
     def quiet(self):
         # A successful cancel request can precede actual job termination.
@@ -302,7 +360,7 @@ class Hold:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['hold', 'quiet', 'rehold', 'release', 'check'])
+    parser.add_argument('action', choices=['applies', 'hold', 'quiet', 'rehold', 'release', 'check'])
     parser.add_argument('--repo-root', type=Path, required=True)
     parser.add_argument('--owner-repo', required=True)
     parser.add_argument('--pr', type=int, required=True)
@@ -322,7 +380,7 @@ def main():
             except BlockingIOError as exc:
                 raise Blocked('another CI hold operation owns this PR state') from exc
             hold = Hold(args)
-            actions = {'hold': hold.acquire, 'quiet': hold.quiet,
+            actions = {'applies': hold.applies, 'hold': hold.acquire, 'quiet': hold.quiet,
                        'rehold': lambda: hold.acquire(rehold=True),
                        'release': hold.release, 'check': hold.check}
             result = actions[args.action]()

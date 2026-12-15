@@ -67,8 +67,7 @@ cap, queue timeout, CI wait or an empty filtered list never completes a batch.
   graph evidence requires fresh validation. Never promote PLAN_ONLY work.
 - Keep one writer and one loop per PR in its implementation child. Use
   `/land` and `/pr-loop <PR#> --orchestrated <journal-path>` there, preserving
-  the original graph, permit and reviewer options. Always include `--defer-ci`
-  for repositories with CI. Omit `--merge`. Never run a
+  the original graph, permit and reviewer options. Omit `--merge`. Never run a
   reviewer as the implementer. Route every step 3 checkpoint through
   [review and CI](references/review.md). Keep independent children moving.
 - Recover stalled work from the last verified step. Inspect session liveness,

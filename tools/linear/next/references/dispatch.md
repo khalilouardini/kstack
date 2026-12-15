@@ -70,8 +70,7 @@ Reserve a unique private journal path under
 `${KSTACK_STATE:-$HOME/.kstack}/orchestrate/`. Give each authorized build
 child its parent ID, that path, the instruction to return its exact plan to
 this parent, then on approval run its kickoff with
-`--orchestrated <journal-path>` appended to `/pr-loop`. Include `--defer-ci`
-on every run and resume with configured CI. The child owns review
+`--orchestrated <journal-path>` appended to `/pr-loop`. The child owns review
 and fixes. The parent owns arbitration, final CI release decisions and merges.
 Preserve existing gates, graph flags, pins and reviewer permits. Use the same
 host to receive reports and resume those exact children.

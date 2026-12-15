@@ -1,6 +1,7 @@
 # Deferred CI — `--defer-ci`
 
-This mode holds opted-in GitHub Actions jobs during review/fix rounds, releases
+`/pr-loop` enables this mode by default when `ci.defer` is configured.
+It holds opted-in GitHub Actions jobs during review/fix rounds, releases
 them after review clearance, and verifies the resulting run before
 `CLEAN`. Local lint/changed-file tests, frontend evidence, the ordinary configured
 CI gate and merge authorization still apply. Independent CI providers are not
@@ -8,6 +9,7 @@ paused by this protocol.
 
 This mode supports same-repository PR heads. Fork heads are rejected before
 label mutations because GitHub can omit their PR association from workflow runs.
+A default loop on a fork head therefore uses ordinary CI.
 
 ## Repository setup
 
@@ -69,12 +71,12 @@ Validate the workflow with actionlint when adopting it.
 
 ## Controller setup — after all ordinary preflight/binding checks
 
-Reject `--defer-ci` with `ci.checks: none`, missing `ci.defer`, missing repository
-label or a workflow without the protocol marker. Do not fall back to ordinary CI
-after a deferred-CI failure. Before any round without the flag, inspect PR labels
-and the saved state below: a `ci:hold` label or matching-head deferred state
-requires resuming with `--defer-ci`. This prevents skipped jobs from satisfying
-the ordinary gate after an interrupted run.
+Deferred CI requires `ci.checks: required` or `all`, `ci.defer`, the repository
+label and the workflow protocol marker. Do not fall back to ordinary CI after
+a deferred CI failure. Before any round with deferred CI disabled, inspect PR
+labels and the saved state below. A `ci:hold` label or matching-head deferred
+state requires resuming with `--defer-ci`. This prevents skipped jobs from
+satisfying the ordinary gate after an interrupted run.
 
 Write the exact `ci.defer` mapping as JSON to `$SCRATCH/ci-defer.json`. Use a
 durable state path outside the repo, never `$SCRATCH`:
@@ -84,6 +86,28 @@ CI_HOLD_STATE="$STATE_DIR/$OWNER-$REPO-$PR.ci-hold.json"
 CI_DEFER_ARGS=(--repo-root "$REPO_ROOT" --owner-repo "$OWNER_REPO" --pr "$PR"
   --maintainer "$MAINTAINER" --config "$SCRATCH/ci-defer.json" --state "$CI_HOLD_STATE")
 ```
+
+A default standalone loop (no `--defer-ci`, no `--orchestrated`) with no
+`ci:hold` label and no saved state at the current head first asks whether any
+configured workflow applies to this PR:
+
+```bash
+GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer-ci" \
+  applies "${CI_DEFER_ARGS[@]}" --head "$HEAD"
+```
+
+`applies` reads the PR and changes nothing: no label, no state file, no run.
+`CI_DEFER_APPLIES` lists the selected workflows and the loop continues with
+`hold`. `CI_DEFER_NOT_APPLICABLE` carries a `reason`: every configured workflow
+has `paths` and none matches, or the PR head is a fork. That invocation uses
+ordinary CI and skips every hold operation. It exits nonzero with `BLOCKED` when a hold or same-head state
+exists, because that PR must resume with `--defer-ci`. State saved for an older
+head does not change the answer, even when `ci.defer` has changed since. `hold`
+and the later actions compare the saved configuration for an active hold, a
+pending release and same-head state; state that finished at an older head
+(`released` or `abandoned`, label absent) no longer pins it. Explicit and
+orchestrated deferral never run it; their `hold` refuses a fork head and a PR
+that no deferred workflow covers.
 
 At the start of step 1, after binding its current remote head, run:
 
@@ -98,6 +122,14 @@ selected workflows associated with this PR were cancelled, including prior
 heads. It never cancels main-branch runs or another PR. `CI_RELEASED` means a
 same-head retry already released CI: retain the existing review and run evidence.
 Nonzero/`BLOCKED` means stop; do not buy a review after a failed hold.
+
+`CI_DEFER_NOT_APPLICABLE` from `hold` means a fix removed the last path a
+deferred workflow covers. The label this controller holds from the previous head
+covers nothing, so `hold` removes it and marks the saved state `abandoned` at
+that head; no deferred run starts, because none applies. A default standalone
+loop continues with ordinary CI. An explicit or orchestrated run stops as
+`BLOCKED`. `hold` removes only a label its own state holds from an earlier head;
+any other label with no applicable workflow still blocks.
 
 ## Orchestrated holds
 

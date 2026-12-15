@@ -11,6 +11,12 @@ Standalone dispatch and wave approval rules remain unchanged.
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.
 
+`pr-loop` 0.14.1 defaults to Fast mode for Codex reviewers and deferred CI
+for repositories with `ci.defer` configured. Use `--no-fast` or `--no-defer-ci`
+to opt out for one invocation. A default standalone loop keeps ordinary CI
+when no configured deferred workflow applies to the PR or its head is a fork.
+`hold` removes its own label when a fix leaves no deferred workflow applicable.
+
 `pr-loop` 0.13.0 adds opt-in `--defer-ci`: a per-PR `ci:hold` label suppresses
 configured Actions jobs while review/fix rounds run. The controller cancels only
 active runs associated with that PR, releases CI once review is clear, and pins

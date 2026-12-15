@@ -1,6 +1,7 @@
 """CI holds against a fake GitHub service; no paid agents or live writes."""
 
 from copy import deepcopy
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -12,11 +13,13 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
-from ci_defer import Hold, config
+from ci_defer import Hold, config, main
 from review_runtime import Blocked
 
 HEAD = 'a' * 40
 OTHER = 'b' * 40
+NOT_APPLICABLE = dict(status='CI_DEFER_NOT_APPLICABLE', workflows=[],
+                      reason='no configured workflow matches this PR')
 
 
 def run(number=20, head=HEAD, pr=16, status='completed', conclusion='success', workflow='tests.yml'):
@@ -54,7 +57,8 @@ class GitHub:
         if url == 'user':
             value = dict(login=self.login)
         elif url.endswith('/pulls/16'):
-            value = dict(state='open', head=dict(sha=self.head, ref='feature', repo=dict(full_name=self.head_repo)),
+            value = dict(state='open', head=dict(sha=self.head, ref='feature',
+                                                 repo=self.head_repo and dict(full_name=self.head_repo)),
                          changed_files=len(self.files) if self.changed_files is None else self.changed_files)
         elif url.endswith('/pulls/16/files'):
             value = self.files
@@ -307,6 +311,135 @@ class DeferredCITests(unittest.TestCase):
         self.github.files.append(dict(filename='archive/old.md', previous_filename='docs/old.md'))
         self.acquire()
         self.assertEqual(self.controller().state['workflows'], ['tests.yml', 'docs.yml'])
+
+    def docs_only(self):
+        self.args.config.write_text(json.dumps(dict(label='ci:hold', workflows=[
+            dict(file='docs.yml', paths=['docs/**'])])))
+
+    def test_applies_reports_an_empty_workflow_set_without_holding(self):
+        self.docs_only()
+        self.assertEqual(self.controller().applies(),
+                         NOT_APPLICABLE)
+        self.assertEqual(self.github.labels, ['backend'])
+        self.assertFalse(self.args.state.exists())
+        self.assertFalse(any(payload or '--method' in args for args, payload in self.github.calls))
+        with self.assertRaisesRegex(Blocked, 'no deferred workflow applies'):
+            self.acquire()  # an explicit or orchestrated hold keeps its refusal
+        self.github.files.append(dict(filename='docs/guide.md'))
+        self.assertEqual(self.controller().applies(),
+                         dict(status='CI_DEFER_APPLIES', workflows=['docs.yml']))
+
+    def test_applies_never_overrides_a_hold_or_same_head_state(self):
+        self.github.labels.append('ci:hold')
+        with self.assertRaisesRegex(Blocked, 'resume with --defer-ci'):
+            self.controller().applies()
+        self.github.labels.remove('ci:hold')
+        self.release()
+        with self.assertRaisesRegex(Blocked, 'resume with --defer-ci'):
+            self.controller().applies()
+        self.github.head = self.args.head = OTHER
+        self.assertEqual(self.controller().applies()['status'], 'CI_DEFER_APPLIES')
+
+    def test_applies_ignores_an_older_heads_state_under_changed_filters(self):
+        self.args.config.write_text(json.dumps(dict(label='ci:hold', workflows=[
+            dict(file='docs.yml', paths=['handbook/**'])])))
+        self.github.files = [dict(filename='handbook/guide.md')]
+        self.release()  # released state at HEAD, saved under the old filters
+        self.docs_only()
+        self.github.files = [dict(filename='src/app.py')]
+        self.github.head = self.args.head = OTHER
+        self.assertEqual(self.controller().applies(),
+                         NOT_APPLICABLE)
+        with self.assertRaisesRegex(Blocked, 'no deferred workflow applies'):
+            self.acquire()  # the finished older state no longer pins its configuration
+        state = json.loads(self.args.state.read_text())
+        self.args.state.write_text(json.dumps(state | {'pr': 17}))
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.controller().applies()
+
+    def test_hold_drops_its_own_label_when_a_fix_removes_the_last_matching_path(self):
+        self.docs_only()
+        self.github.files = [dict(filename='docs/guide.md'), dict(filename='src/app.py')]
+        self.assertEqual(self.acquire()['status'], 'CI_HELD')
+        self.github.files = [dict(filename='src/app.py')]  # the fix reverts the docs change
+        with self.assertRaisesRegex(Blocked, 'no deferred workflow applies'):
+            self.acquire()  # same head: nothing is removed
+        self.assertIn('ci:hold', self.github.labels)
+        self.github.head = self.args.head = OTHER
+        self.github.crash_after_delete = True
+        with self.assertRaises(Blocked):
+            self.acquire()  # the response to the removal is lost
+        dropped = NOT_APPLICABLE | {'removed_label': 'ci:hold'}
+        self.assertEqual(self.acquire(), dropped)
+        self.assertEqual(self.github.labels, ['backend'])
+        state = self.controller().state
+        self.assertEqual((state['phase'], state['head']), ('abandoned', HEAD))
+        self.assertEqual(self.controller().applies(), NOT_APPLICABLE)  # a rerun uses ordinary CI
+        with self.assertRaisesRegex(Blocked, 'no saved CI hold'):
+            self.controller().release()
+        self.github.files.append(dict(filename='docs/guide.md'))
+        self.assertEqual(self.acquire()['status'], 'CI_HELD')  # a later docs change is held afresh
+        self.assertEqual(self.controller().state['head'], OTHER)
+
+    def test_hold_never_drops_a_label_it_does_not_hold(self):
+        self.docs_only()
+        self.github.files = [dict(filename='docs/guide.md')]
+        self.release()
+        self.github.labels.append('ci:hold')  # reapplied outside the controller
+        self.github.files = [dict(filename='src/app.py')]
+        self.github.head = self.args.head = OTHER
+        with self.assertRaisesRegex(Blocked, 'no deferred workflow applies'):
+            self.acquire()
+        self.assertIn('ci:hold', self.github.labels)
+        self.assertEqual(self.controller().state['phase'], 'released')
+
+    def test_a_finished_older_heads_state_does_not_pin_the_configuration(self):
+        self.docs_only()
+        self.github.files = [dict(filename='docs/guide.md')]
+        self.release()  # released at HEAD under the docs/** filter
+        changed = dict(label='ci:hold', workflows=[
+            dict(file='docs.yml', paths=['docs/**', 'mkdocs.yml'])])
+        self.args.config.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.controller().check()  # same head: the release keeps its configuration
+        self.github.head = self.args.head = OTHER
+        self.github.labels.append('ci:hold')
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.acquire()  # a label on the PR keeps the check
+        self.github.labels.remove('ci:hold')
+        self.assertEqual(self.controller().applies()['status'], 'CI_DEFER_APPLIES')
+        self.assertEqual(self.acquire()['status'], 'CI_HELD')
+        self.assertEqual(self.controller().state['config'], changed)
+        self.docs_only()
+        self.github.head = self.args.head = 'c' * 40
+        with self.assertRaisesRegex(Blocked, 'different PR or configuration'):
+            self.acquire()  # an active hold keeps its configuration
+        self.assertIn('ci:hold', self.github.labels)
+
+    def test_applies_keeps_ordinary_ci_for_a_fork_head(self):
+        self.github.head_repo = 'a-fork/repo'
+        fork = NOT_APPLICABLE | {'reason': 'deferred CI supports same-repository PR heads only'}
+        self.assertEqual(self.controller().applies(), fork)  # tests.yml would apply
+        self.docs_only()
+        self.assertEqual(self.controller().applies(), fork)  # no workflow matches
+        self.assertFalse(self.args.state.exists())
+        with self.assertRaisesRegex(Blocked, 'same-repository'):
+            self.acquire()  # a hold still needs a same-repository head
+        self.assertEqual(self.github.labels, ['backend'])
+        self.github.head_repo = None  # a deleted fork reports no head repository
+        self.assertEqual(self.controller().applies(), fork)
+
+    def test_applies_is_a_command_line_action(self):
+        self.docs_only()
+        argv = ['defer-ci', 'applies', '--repo-root', str(self.root), '--owner-repo',
+                'example/repo', '--pr', '16', '--head', HEAD, '--maintainer', 'maintainer',
+                '--config', str(self.args.config), '--state', str(self.args.state)]
+        with patch('ci_defer.Hold.gh', lambda hold, *args, **kwargs: self.github.gh(*args, **kwargs)), \
+                patch('sys.argv', argv), patch('sys.stdout', new_callable=io.StringIO) as output:
+            main()
+        self.assertEqual(json.loads(output.getvalue()),
+                         NOT_APPLICABLE)
+        self.assertFalse(self.args.state.exists())
 
     def test_path_selection_matches_github_single_and_recursive_stars(self):
         cases = [
