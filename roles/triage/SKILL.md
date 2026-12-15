@@ -85,12 +85,15 @@ Missing `.agents/stack.yml` altogether → refuse and name the file.
 Never invoke `/pr-loop`, a paid reviewer, `/review-claude-pr`, or
 `/review-comments`; never post a review/comment, reply, resolve a thread, edit
 Linear, or execute a verdict. Reading their contracts below grants no execution
-permission. Only session scratch and the proposal file may be written.
+permission. Only session scratch, the proposal file, and the local JSON file
+requested with `--watch-assessment <path>` may be written. For Triage Watch to
+find the export automatically, use
+`${KSTACK_STATE:-$HOME/.kstack}/triage-watch/<owner>/<repo>/assessment.json`.
 
 Closing someone's PR is outward-facing and hard to reverse — a closed PR loses
 its review thread's place in the maintainer's attention even though the commits
-survive. You write the proposal file and stop. The maintainer executes, or asks
-you to execute a named subset after reading it.
+survive. Stop after writing the proposal and any requested assessment export.
+The maintainer executes, or asks you to execute a named subset after reading it.
 
 This holds even if the proposal is obviously correct or the request says
 "just clean it up". Stop with a reviewable list of actions.

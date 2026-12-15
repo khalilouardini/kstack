@@ -136,7 +136,7 @@ half-day estimate, refuses to estimate what it cannot name),
 |---|---|
 | [`/review-claude-pr`](tools/github/review-claude-pr/SKILL.md) | Produces the review — P0–P3 findings as a comment review, marked with the head SHA |
 | [`/review-comments`](tools/github/review-comments/SKILL.md) | Answers existing comments — fixes the code, replies as the implementer, summary comment last |
-| [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Live local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI | Merges, reviews, or tracker writes |
+| [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Read-only local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI |
 | [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves unattended, bounded rounds, repeat-finding detector |
 
 The implementation session keeps fixes; `/pr-loop` resolves a separate reviewer

@@ -27,6 +27,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "pr-loop" / "lib"))
 from loop_status import inspect as inspect_loop, state_root  # noqa: E402
 
+WATCH_ERRORS = (EvidenceError, OSError, ValueError, TypeError, KeyError)
+
 
 def read_json(path):
     try:
@@ -311,7 +313,7 @@ class Watch:
         while True:
             try:
                 self.poll()
-            except (EvidenceError, OSError, ValueError, TypeError, KeyError) as exc:
+            except WATCH_ERRORS as exc:
                 self.error = str(exc)
             self.wake.wait(self.args.interval)
             self.wake.clear()
@@ -432,7 +434,7 @@ def main():
             server.serve_forever()
     except KeyboardInterrupt:
         return 0
-    except (EvidenceError, OSError) as exc:
+    except WATCH_ERRORS as exc:
         print(f"triage-watch: {exc}", file=sys.stderr)
         return 2
     return 0

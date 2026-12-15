@@ -3,6 +3,8 @@ import sys
 import tempfile
 import unittest
 from argparse import Namespace
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -14,7 +16,7 @@ from evidence import EvidenceError, direct_issue_keys, read_pages
 from overlap import old_ranges, separate_hunks
 from planning import branch_dependencies, landing_plan, project_list, resolve_projects
 from triage_view import description_summary, open_findings, project_labels, review_overview
-from watch import Watch, ci_for, options, pr_projects
+from watch import Watch, ci_for, main, options, pr_projects
 from loop_status import inspect, write_status
 
 REPO = "example/app"
@@ -217,6 +219,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(pr_projects(pr, snapshot, "EX")[2], "suggested")
         snapshot["attachments"][pr["url"]].append(issue)
         self.assertEqual(pr_projects(pr, snapshot, "EX")[2], "linked")
+
+    def test_once_reports_malformed_snapshot_issue_without_traceback(self):
+        pr = dict(title="Change", body="Closes EX-3", headRefName="feature",
+                  url="https://github.com/example/app/pull/8")
+        snapshot = dict(team="team", issues={"EX-3": {}}, attachments={pr["url"]: []})
+        stderr = StringIO()
+        with patch("sys.argv", ["triage-watch", "--once"]), patch("watch.Watch") as watch:
+            watch.return_value.poll.side_effect = lambda: pr_projects(pr, snapshot, "EX")
+            with redirect_stderr(stderr):
+                self.assertEqual(main(), 2)
+        self.assertIn("triage-watch: 'team'", stderr.getvalue())
 
     def test_pagination_refuses_nonadvancing_cursor(self):
         with self.assertRaises(EvidenceError):
