@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Add `/weekly-report [project] [--user <identity>]` for a weekly delivery
+scorecard. Report GitHub and Linear contributions, chart merged PRs alongside
+closed issues, and show project-wide progress and eval gates against the weekly
+plan. Label reconstructed Linear progress when historical snapshots are missing.
+
 `/orchestrate` starts in the parent after a direct `/next` batch launches.
 It approves exact plans, arbitrates review findings, holds CI until final
 integration, tracks dependent repairs and verifies merges in `/triage` order.
