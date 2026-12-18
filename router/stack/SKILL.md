@@ -1,6 +1,6 @@
 ---
 name: stack
-version: 0.11.0
+version: 0.12.0
 description: Router for the kstack skill suite — sends a request to the right skill across decide, build, review, land, and operate, and disambiguates the review and decide clusters. Use when asked to "route this", "which stack skill fits this?", "what should I use for this", or "/stack". Proactively suggest when a request matches a stack skill's purpose and the right one is not obvious. (kstack)
 ---
 
@@ -131,6 +131,8 @@ after an authorized `/next` dispatch.
   stays with `/linear-roadmap`)
 - "was this week fruitful", "engineering retro", "what did we ship", "how'd we
   do this sprint" → invoke `/delivery-retro`
+- "weekly delivery report", "Friday progress update", "how did we do against
+  this week's goals" → invoke `/weekly-report`, forwarding any `--user` filter
 - "label my sessions", "what is each session working on", "retitle the agent
   sessions" → invoke `/session-titles`
 - "label my PRs", "tag the open PRs", "sweep PR labels", "which PRs are
@@ -185,8 +187,9 @@ One axis: **who consumes the explanation, and how far from you they are.**
 | One change | you or a colleague, in this conversation | `/summarize-change` — intent paragraph, main-change and eval bullets, then a PR-details appendix; `--tight` shortens the same structure |
 | One change | someone studying it later without you | `/explain-diff-html` — offline page, diagrams, quiz, validator-gated |
 | A period, many PRs | whoever asks whether the time was well spent | `/delivery-retro` — outcomes vs the previous equal period |
+| A week and its goals | whoever needs a quick update against the plan | `/weekly-report` — contributions, progress and gaps against the weekly plan |
 
-None of the three forms a merge verdict; that is the review cluster above.
+Use the review cluster above for merge verdicts.
 `/summarize-change` is the cheap default — reach past it to
 `/explain-diff-html` only when the explanation has to survive without you in
 the room, since the page costs an investigation deep enough to support its quiz.
