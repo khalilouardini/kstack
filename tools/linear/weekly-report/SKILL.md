@@ -1,6 +1,6 @@
 ---
 name: weekly-report
-version: 0.3.0
+version: 0.3.1
 description: Summarize weekly delivery with a GitHub and Linear activity chart, optional --user filtering, Linear project and eval gate progress, and a comparison with weekly goals from Notion. Use when asked for a "weekly delivery report", "Friday progress update", or "how did we do against this week's goals?" (kstack)
 ---
 
@@ -141,11 +141,14 @@ title. Lead with the main outcome and biggest shortfall.
    issue counts next to project-wide start → cutoff progress and the change in
    percentage points. Include goals met out of planned when there is a verified
    baseline, with the number unverified if any. Counts describe activity.
-2. **Activity chart** — Plot authored PRs merged and Linear issues closed by
-   local day together as paired bars on one shared count axis. In team-wide
-   mode use all in-scope PRs. Label series and exact values, retain zero days,
-   and show gaps for missing data. Use a compact text chart when inline graphics
-   are unavailable.
+2. **Activity chart** — Use one inline figure with paired vertical bars for each
+   local day. Plot authored PRs merged in blue (`#2456a6`) on the left and Linear
+   issues closed in teal (`#08796e`) on the right, on one shared count axis
+   starting at zero. In team-wide mode use all in-scope PRs. Keep the background
+   white with light horizontal gridlines, exact counts above each bar, local day
+   and date labels, and a legend below the plot. Put the project, contributor or
+   team, date range and cutoff above the plot. Retain zero days and show gaps for
+   missing data. Use a compact text chart when inline graphics are unavailable.
 3. **Evals and gates** — One line for the verified gate pass count and up to two
    rows for the most material evals. Include this section when eval or gate
    work is in scope. Show the observed result, target, weekly advancement and
