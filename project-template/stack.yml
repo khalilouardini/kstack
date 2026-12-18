@@ -78,28 +78,25 @@ review_gate:
 # review agent runs on, not the account it posts under — that is
 # `identities.reviewer`, below.
 #
-# The loop always pins a model and effort. A missing block uses the documented
-# Sol/high defaults rather than inheriting the host's interactive settings.
-#
-# Normal lane: Sol/high. Use --model gpt-6-luna --effort high for a lower-cost
-# pass. Astra/high is reserved for the first review of a PR when a configured
-# risk trigger fires, or for an explicit --model gpt-6.2-astra invocation.
-# Follow-up heads use Sol/high even if the same risk path remains in the PR.
+# The first Codex review uses Astra/high. A configured risk trigger raises it
+# to Astra/xhigh. Follow-ups use Sol/high even if the same path still matches.
+# Use --model gpt-6-luna --effort high for a lower-cost pass.
 # Raw changed-line/file counts include generated data and fixtures, so both
 # size triggers are disabled by default. Add project-specific high-risk paths
 # or opt into a size threshold deliberately.
 #
-# null on any key → pr-loop uses the documented default shown here and says so
-# in its report. This block never refuses: an unset review model can use a
-# pinned default rather than inheriting an unknown host setting.
+# A missing block uses the defaults below. If followup_slug is missing or null,
+# follow-ups inherit an explicitly configured slug, falling back to Sol when
+# both are unset. The loop reports the model and effort for every paid round.
 review_model:
-  slug: gpt-6.2-sol              # normal independent-review lane
-  effort: high                   # low | medium | high | xhigh | max
-  escalated_slug: gpt-6.2-astra  # first review only, when a risk trigger fires
+  slug: gpt-6.3-astra           # ordinary first review
+  followup_slug: gpt-6.2-sol    # after a submitted Codex review
+  effort: high                  # ordinary first review and follow-ups
+  escalated_slug: gpt-6.3-astra # first review only, when a risk trigger fires
   escalate_above_lines: null    # optional; raw additions + deletions
   escalate_above_files: null    # optional; changed-file count
   escalate_paths: []            # project-specific fnmatch globs; [] disables
-  escalated_effort: high
+  escalated_effort: xhigh
 
 # Map the configured accounts to actual engines, never infer from login names.
 # Missing/null retains the legacy default. Roles swap for Codex implementation.

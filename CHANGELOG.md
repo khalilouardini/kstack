@@ -33,9 +33,10 @@ review fixes, human briefings and completion audits. Recovered PRs retain the
 same evidence check. Visual execution/review remain prompt-level; graph and wave
 record schemas are unchanged.
 
-Update the normal reviewer to `gpt-6.2-sol`/`high` and first-review risk
-escalation to `gpt-6.2-astra`/`high` across kstack's config, project template,
-and `/pr-loop` defaults and examples. Keep the `gpt-6-luna` economy override.
+`pr-loop` 0.15.0 defaults to `gpt-6.3-astra` for the first Codex review
+(`high`, or `xhigh` on a risk trigger) and `gpt-6.2-sol`/`high` for follow-ups.
+Existing projects with an explicit `review_model.slug` keep it for follow-ups
+unless they set `review_model.followup_slug`.
 
 Add `/linear-roadmap-create <brief|spec|plan> [--team <team>] [--dry-run]`
 for complete new roadmaps in Linear: projects, milestones, parent/child issues,

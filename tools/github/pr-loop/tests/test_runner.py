@@ -50,7 +50,7 @@ class RunnerTests(unittest.TestCase):
         args = [sys.executable, str(BIN / 'run-review'), '--repo-root', str(self.repo),
                 '--owner-repo', 'example/repo', '--pr', '16', '--head', HEAD,
                 '--route', str(route_file), '--skill', str(self.skill),
-                '--model', 'sonnet' if reviewer_engine == 'claude' else 'gpt-6.2-sol',
+                '--model', 'sonnet' if reviewer_engine == 'claude' else 'gpt-6.3-astra',
                 '--effort', 'high', '--report-dir', str(self.root / 'reports')]
         env = self.env.copy()
         for marker in ('CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_CHILD_SESSION'):
@@ -94,7 +94,10 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(report['engine'], 'codex')
         launches = [c for c in state['calls'] if c['name'] == 'codex' and '-o' in c['args']]
         self.assertEqual(len(launches), 1)
-        self.assertIn('service_tier="fast"', launches[0]['args'])
+        args = launches[0]['args']
+        self.assertEqual(args[args.index('-m') + 1], 'gpt-6.3-astra')
+        self.assertIn('model_reasoning_effort=high', args)
+        self.assertIn('service_tier="fast"', args)
         self.assertEqual(json.loads((self.root / 'reports/report.txt').read_text())['status'], 'REVIEW_SUBMITTED')
 
     def assert_isolated_reviewer_host(self, implementation, reviewer, marker):
