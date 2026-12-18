@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.14.1
+version: 0.15.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -136,20 +136,18 @@ JSON object when it does: those logins replace the block, and the final report s
   (`review_gate.skill_path: null`) — rounds ran with the generic reviewer
   only."* Do not substitute a guessed skill.
 
-- **`review_model.slug`, `review_model.effort`,
+- **`review_model.slug`, `review_model.followup_slug`, `review_model.effort`,
   `review_model.escalated_slug`, `review_model.escalate_above_lines`,
   `review_model.escalate_above_files`, `review_model.escalate_paths`, and
   `review_model.escalated_effort`** —
-  which model runs the reviewer round and at what reasoning effort. This is the
-  model the review agent runs on, not the account it posts under
-  (`identities.reviewer`). **The one block that defaults instead of refusing**
-  (CONVENTIONS.md §2): missing or null → `gpt-6.2-sol` at `high`. On the first
-  review of a PR, configured risk triggers select `gpt-6.2-astra` at `high`;
-  the raw-size triggers default to disabled, and `escalate_paths` defaults to
-  empty. Subsequent heads use the base lane. Use `--model gpt-6-luna
-  --effort high` for a lower-cost pass, or explicitly pin Astra when another
-  deep review is warranted. The default is never silent — the per-round
-  resolution and final report both state the resolved pair and its source.
+  select the Codex reviewer model and reasoning effort (CONVENTIONS.md §2).
+  The first review defaults to `gpt-6.3-astra` at `high`. A configured risk
+  trigger selects the escalated pair, by default `gpt-6.3-astra` at `xhigh`.
+  Size triggers default to disabled and `escalate_paths` defaults to empty.
+  Follow-ups use `followup_slug` and the ordinary `effort`. If `followup_slug`
+  is missing or null, use an explicit `slug` or fall back to `gpt-6.2-sol`.
+  Use `--model gpt-6-luna --effort high` for a lower-cost pass. State the
+  resolved pair and its source in each round and the final report.
 
 Missing `.agents/stack.yml` altogether → refuse and name the file.
 
@@ -320,13 +318,13 @@ EFFORT_PINNED="<true iff --effort was passed>"
 CLAUDE_BASE_MODEL="<claude_review_model.slug, or sonnet>"
 CLAUDE_BASE_EFFORT="<claude_review_model.effort, or high>"
 
-# Codex reviewers only: resolve this routing again before each paid review,
-# because the first-review exception expires after round 1. Precedence per
-# slot: invocation flag > first-review escalation > base config > default.
-BASE_MODEL="<review_model.slug, or gpt-6.2-sol>"
-BASE_EFFORT="<review_model.effort, or high>"
-ESCALATED_MODEL="<review_model.escalated_slug, or gpt-6.2-astra>"
-ESCALATED_EFFORT="<review_model.escalated_effort, or high>"
+# Keep missing/null values empty until step 2 so a configured slug can also
+# serve as the follow-up model for projects without a followup_slug.
+BASE_MODEL="<review_model.slug, or empty>"
+FOLLOWUP_MODEL="<review_model.followup_slug, or empty>"
+BASE_EFFORT="<review_model.effort, or empty>"
+ESCALATED_MODEL="<review_model.escalated_slug, or empty>"
+ESCALATED_EFFORT="<review_model.escalated_effort, or empty>"
 ESCALATE_ABOVE="<review_model.escalate_above_lines, or empty>"
 ESCALATE_FILES="<review_model.escalate_above_files, or empty>"
 # Unquoted, the shell expands each glob against this checkout before any changed
@@ -508,7 +506,7 @@ controller's own label: a default standalone loop sets `DEFER_CI=false` and
 continues with the ordinary CI gate; an explicit `--defer-ci` or `--orchestrated`
 run stops as `BLOCKED`, quoting the `reason`.
 
-Read all submitted reviews with --paginate --slurp. For Codex model escalation,
+Read all submitted reviews with --paginate --slurp. For Codex model selection,
 PRIOR_REVIEW_COUNT counts only submitted reviews by the resolved reviewer with
 that engine's exact marker and matching commit_id; never comments or another
 account's text. `bin/run-review` performs the exact-head skip-check and returns
@@ -526,9 +524,8 @@ if [ "$REVIEWER_ENGINE" = claude ]; then
 fi
 ```
 
-For a Codex reviewer only, resolve the model immediately before a paid round,
-not once in preflight. The previous round may have posted the first kstack
-review marker, after which an automatic Astra escalation must expire:
+For a Codex reviewer, resolve the model again before each paid round.
+A previous invocation may already have submitted the first review.
 
 ```bash
 # Count only submitted reviews with this account's Codex marker bound to the
@@ -544,12 +541,16 @@ sort -u "$SCRATCH/changed-paths-raw.txt" > "$SCRATCH/changed-paths.txt"
 FILE_COUNT=$(wc -l < "$SCRATCH/changed-paths.txt" | tr -d ' ')
 MATCHED_PATH=$(python3 "$STACK_ROOT/tools/github/pr-loop/bin/first-matching-path" \
   --paths "$SCRATCH/changed-paths.txt" -- "${ESCALATE_PATHS[@]}") || exit 2
-MODEL="$BASE_MODEL"; EFFORT="$BASE_EFFORT"
-if [ "$PRIOR_REVIEW_COUNT" -eq 0 ] && \
-  { { [ -n "$ESCALATE_ABOVE" ] && [ "$SIZE" -gt "$ESCALATE_ABOVE" ]; } \
-    || { [ -n "$ESCALATE_FILES" ] && [ "$FILE_COUNT" -gt "$ESCALATE_FILES" ]; } \
-    || [ -n "$MATCHED_PATH" ]; }; then
-  MODEL="$ESCALATED_MODEL"; EFFORT="$ESCALATED_EFFORT"
+EFFORT="${BASE_EFFORT:-high}"
+if [ "$PRIOR_REVIEW_COUNT" -gt 0 ]; then
+  MODEL="${FOLLOWUP_MODEL:-${BASE_MODEL:-gpt-6.2-sol}}"
+elif { [ -n "$ESCALATE_ABOVE" ] && [ "$SIZE" -gt "$ESCALATE_ABOVE" ]; } \
+  || { [ -n "$ESCALATE_FILES" ] && [ "$FILE_COUNT" -gt "$ESCALATE_FILES" ]; } \
+  || [ -n "$MATCHED_PATH" ]; then
+  MODEL="${ESCALATED_MODEL:-gpt-6.3-astra}"
+  EFFORT="${ESCALATED_EFFORT:-xhigh}"
+else
+  MODEL="${BASE_MODEL:-gpt-6.3-astra}"
 fi
 if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
 if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
@@ -557,13 +558,11 @@ if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
 
 `bin/first-matching-path` applies Python `fnmatch` (`CONVENTIONS.md` §2), not
 substring or regex matching, so `*` also crosses `/` and bash and zsh get the same
-answer. It prints the first matching path for the routing report. A failed prior-review
-count or an unreadable path list exits 2, which blocks the round: an empty count selects
-the base model under bash and counts as a first review under zsh. Size thresholds are raw GitHub counts if a project opts
-in; generated files and fixtures are not filtered from those optional counts.
-On a follow-up head, even a high-risk path uses the base model unless the
-invocation explicitly pins `--model gpt-6.2-astra`. This prevents an automatic
-Astra charge for each small fix while allowing a deliberate deep re-review.
+answer. It prints the first matching path for the routing report. A failed
+prior-review count or an unreadable path list exits 2 and blocks the round.
+Optional size thresholds count all files, including generated files and fixtures.
+Risk triggers apply only to the first review. To request Astra on every round,
+pass `--model gpt-6.3-astra`. Pin effort separately with `--effort`.
 
 For Claude, skip the Codex escalation block entirely. Run `bin/run-review`
 with the selected model/effort and inspect its JSON and exit status. Pass an
@@ -759,9 +758,10 @@ something you concede to in an unattended round. That call is the user's.
 Every verdict report also carries the review-model routing for **each paid
 round** — model, effort, fired risk trigger (if any), whether this was the
 first review, the source of each slot, and whether the loop passed `--fast`
-to the reviewer. For example, *"round 1: gpt-6.2-astra / high (first review;
-stack.yml path trigger: bin/install); round 2: gpt-6.2-sol / high (follow-up);
-fast enabled by the loop in both rounds"*.
+to the reviewer. For example, *"Round 1 used gpt-6.3-astra / xhigh from
+stack.yml because bin/install matched on the first review. Round 2 used
+gpt-6.2-sol / high from followup_slug and effort in stack.yml.
+The loop enabled Fast mode in both rounds."*
 Without it the escalation is invisible and the next reader cannot tell a cheap
 round from an expensive one.
 

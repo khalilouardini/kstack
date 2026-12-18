@@ -62,7 +62,8 @@ review_gate:
   skill_path: <path|null>       # project "prove the bug" review skill (e.g. review-engine)
   scope: <glob|null>            # diff paths that trigger it
 review_model:                   # which model reviews, and how hard — pr-loop only
-  slug: <model-slug|null>       # passed to `codex exec -m`
+  slug: <model-slug|null>       # ordinary first review and fallback for follow-ups
+  followup_slug: <model-slug|null>  # after a submitted Codex review
   effort: <low|medium|high|xhigh|max|null>
   escalated_slug: <model-slug|null>  # first-review model when a risk trigger fires
   escalate_above_lines: <int|null>  # optional raw changed-line trigger
@@ -140,18 +141,19 @@ to the account that wrote them and the loop ledger to the machine, so run one PR
 from one machine. Another machine's review does not satisfy `/triage` or `/pr-loop`
 here, because each checks the review's author against its own `identities.reviewer`.
 
-`review_model` and `claude_review_model` use announced defaults rather than
-refusing. The reason is the asymmetry: an unset gate command silently passes a check that
-never ran, while an unset review model can safely use a documented, pinned
-default rather than inheriting the host's interactive setting. Refusing there
-would cost more than defaulting. The default is `gpt-6.2-sol`/`high`. On the
-first review of a PR,
-configured risk triggers select `gpt-6.2-astra`/`high`; later heads return to
-the base lane unless `--model` explicitly pins Astra. Raw size triggers are
-disabled by default because generated data and fixtures can inflate them.
-`--model gpt-6-luna --effort high` is the economy override. The skill states
-the resolved model, effort, and where each came from in its report, so the
-default is never silent.
+`/pr-loop` uses documented defaults for missing `review_model` and
+`claude_review_model` settings. It pins and reports the model, effort and source
+for each paid round. The first Codex review defaults to `gpt-6.3-astra`
+at `high`. A configured path or size trigger selects `escalated_slug` and
+`escalated_effort` (defaults `gpt-6.3-astra` and `xhigh`) on that review only.
+Raw size triggers default to disabled because generated files can skew counts.
+
+After a submitted Codex review by the configured reviewer, follow-ups use
+`followup_slug` and the ordinary `effort`. A missing or null `followup_slug`
+inherits an explicit `slug` so existing project pins still apply. If both are
+unset, follow-ups use `gpt-6.2-sol`. The ordinary effort defaults to `high`.
+`--model` and `--effort` override their respective settings for every round.
+Use `--model gpt-6-luna --effort high` for an economy pass.
 
 The review skills share `tools/github/pr-loop/references/routing.md`: resolve
 implementation from complete commit attribution, with a legacy bot-opener

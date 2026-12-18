@@ -243,9 +243,10 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual(claude[claude.index('--permission-prompts') + 1], 'none')
         for forbidden in ['-c', 'service_tier', 'bypassPermissions', '--dangerously-skip-permissions']:
             self.assertNotIn(forbidden, ' '.join(claude))
-        codex = rt.command('codex', '/repo', 'gpt-6.2-sol', 'high', 'prompt', '/report', True)
+        codex = rt.command('codex', '/repo', 'gpt-6.3-astra', 'xhigh', 'prompt', '/report', True)
+        self.assertEqual(codex[codex.index('-m') + 1], 'gpt-6.3-astra')
         self.assertIn('service_tier="fast"', codex)
-        self.assertIn('model_reasoning_effort=high', codex)
+        self.assertIn('model_reasoning_effort=xhigh', codex)
         self.assertNotIn('--sandbox', codex)
         self.assertNotIn('danger-full-access', codex)
         self.assertNotIn('service_tier="fast"', rt.command('codex', '/', 'gpt-6.2-sol', 'high', 'p', '/r'))

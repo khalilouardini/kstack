@@ -210,13 +210,15 @@ class FirstReviewTriggerTests(ShellCase):
         self.scratch.mkdir()
         self.path = str(fake) + os.pathsep + os.environ['PATH']
 
-    def trigger(self, argv, globs, paths, reviews_json='[[]]'):
-        script = assignments(
+    def trigger(self, argv, globs, paths, reviews_json='[[]]', **overrides):
+        values = dict(
             STACK_ROOT=STACK_ROOT, SCRATCH=self.scratch, PR=16, OWNER_REPO='example/repo',
-            REVIEWER='review-bot', MAINTAINER_TOKEN='fixture', BASE_MODEL='base-model',
-            BASE_EFFORT='high', ESCALATED_MODEL='deep-model', ESCALATED_EFFORT='max',
+            REVIEWER='review-bot', MAINTAINER_TOKEN='fixture', BASE_MODEL='', FOLLOWUP_MODEL='',
+            BASE_EFFORT='', ESCALATED_MODEL='', ESCALATED_EFFORT='',
             ESCALATE_ABOVE='', ESCALATE_FILES='', MODEL_PINNED='false', EFFORT_PINNED='false',
             PINNED_MODEL='', PINNED_EFFORT='')
+        values.update(overrides)
+        script = assignments(**values)
         script += 'ESCALATE_PATHS=(' + ' '.join(shlex.quote(glob) for glob in globs) + ')\n'
         script += fence('MATCHED_PATH=')
         script += 'printf "%s\\n" "$MATCHED_PATH" "$MODEL" "$EFFORT"\n'
@@ -234,23 +236,47 @@ class FirstReviewTriggerTests(ShellCase):
     @each_shell
     def test_first_review_on_a_matching_path_escalates(self, argv):
         result = self.trigger(argv, ['bin/**'], ['README.md', 'bin/check-stack'])
-        self.assert_route(result, 'bin/check-stack', 'deep-model', 'max')
+        self.assert_route(result, 'bin/check-stack', 'gpt-6.3-astra', 'xhigh')
 
     @each_shell
-    def test_no_matching_path_keeps_the_base_model(self, argv):
+    def test_no_matching_path_uses_astra_high(self, argv):
         result = self.trigger(argv, ['bin/**'], ['README.md', 'binary'])
-        self.assert_route(result, '', 'base-model', 'high')
+        self.assert_route(result, '', 'gpt-6.3-astra', 'high')
 
     @each_shell
     def test_no_configured_globs_keeps_the_base_model(self, argv):
-        result = self.trigger(argv, [], ['bin/check-stack'])
+        result = self.trigger(argv, [], ['bin/check-stack'], BASE_MODEL='base-model')
         self.assert_route(result, '', 'base-model', 'high')
 
     @each_shell
-    def test_follow_up_head_keeps_the_base_model_on_a_matching_path(self, argv):
-        result = self.trigger(argv, ['bin/**'], ['bin/check-stack'],
-                              reviews_json=json.dumps([[review('codex', 'review-bot')]]))
-        self.assert_route(result, 'bin/check-stack', 'base-model', 'high')
+    def test_follow_up_uses_sol_even_on_a_matching_path(self, argv):
+        prior = json.dumps([[review('codex', 'review-bot')]])
+        result = self.trigger(argv, ['bin/**'], ['bin/check-stack'], prior)
+        self.assert_route(result, 'bin/check-stack', 'gpt-6.2-sol', 'high')
+        result = self.trigger(argv, ['bin/**'], ['bin/check-stack'], prior,
+                              MODEL_PINNED='true', PINNED_MODEL='gpt-6.3-astra')
+        self.assert_route(result, 'bin/check-stack', 'gpt-6.3-astra', 'high')
+
+    @each_shell
+    def test_follow_up_inherits_project_pin_unless_overridden(self, argv):
+        prior = json.dumps([[], [review('codex', 'review-bot')]])
+        for followup, expected in [('', 'base-model'), ('fix-model', 'fix-model')]:
+            with self.subTest(followup=followup):
+                result = self.trigger(argv, [], ['README.md'], prior, BASE_MODEL='base-model',
+                                      FOLLOWUP_MODEL=followup, BASE_EFFORT='medium')
+                self.assert_route(result, '', expected, 'medium')
+
+    @each_shell
+    def test_size_trigger_respects_project_settings_and_independent_flags(self, argv):
+        settings = dict(ESCALATE_ABOVE='2', ESCALATED_MODEL='deep-model', ESCALATED_EFFORT='max')
+        result = self.trigger(argv, [], ['README.md'], **settings)
+        self.assert_route(result, '', 'deep-model', 'max')
+        result = self.trigger(argv, [], ['README.md'], **settings,
+                              MODEL_PINNED='true', PINNED_MODEL='pinned-model')
+        self.assert_route(result, '', 'pinned-model', 'max')
+        result = self.trigger(argv, [], ['README.md'], **settings,
+                              EFFORT_PINNED='true', PINNED_EFFORT='low')
+        self.assert_route(result, '', 'deep-model', 'low')
 
     @each_shell
     def test_failed_match_blocks_instead_of_selecting_a_model(self, argv):

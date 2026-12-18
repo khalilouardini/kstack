@@ -109,7 +109,9 @@ review-comments requires implementer_engine before edits/replies.
 
 ## Model and launch contract
 
-Codex preserves review_model defaults and first-review risk escalation.
+Codex resolves [`review_model`](../../../../CONVENTIONS.md#2-per-project-configuration--agentsstackyml)
+before each paid round. Only the first review can trigger risk escalation.
+Follow-ups use `followup_slug` and the ordinary effort.
 The loop enables Fast mode for Codex by default and accepts `--no-fast` to use
 the host's configured service tier.
 Claude uses claude_review_model.slug/effort, defaulting to sonnet/high. Explicit
@@ -171,7 +173,9 @@ A BLOCKED report can carry three pointers besides `reason`, all non-secret:
   same evidence rules as reuse. The round stays BLOCKED; a later run-review at this
   head reuses that review without a paid launch.
 
-Verified local CLI surfaces: Claude Code 2.1.290 and codex-cli 0.160.1. Claude
+For GPT-6.3 Astra with ChatGPT sign-in, OpenAI
+[recommends Codex CLI 0.177.1 or later](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt).
+The CLI flags were tested with Claude Code 2.1.290 and codex-cli 0.160.1. Claude
 uses `--print --output-format json --permission-prompts none --model ... --effort
 ...`, after `claude auth status` reports loggedIn. Exact-head reuse does not need a
 model login or installed model CLI, only verified GitHub evidence. Codex uses `exec -C ... -o ...
