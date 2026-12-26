@@ -16,7 +16,7 @@ _kstack_hook_parse() {
     python3 -c 'import json, sys
 data = json.load(sys.stdin)
 field, *aliases = sys.argv[1:]
-cwd = ""
+cwd = "."
 if "toolCall" in data or data.get("hookEventName") == "PreToolUse":
     print("antigravity:", end="")
     tool = data["toolCall"]
@@ -27,7 +27,7 @@ if "toolCall" in data or data.get("hookEventName") == "PreToolUse":
         sys.exit(1)
     if "cwd" in data:
         cwd = data["cwd"]
-        if not cwd.startswith("/") or "\n" in cwd or "\x00" in cwd:
+        if cwd != "" and (not cwd.startswith("/") or "\n" in cwd or "\x00" in cwd):
             sys.exit(1)
 else:
     print("claude:", end="")
@@ -39,7 +39,7 @@ sys.stdout.write(cwd + "\n" + value)' "$@" 2>/dev/null
     node -e '
 const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const [field, ...aliases] = process.argv.slice(1);
-let value, cwd = "";
+let value, cwd = ".";
 if ("toolCall" in data || data.hookEventName === "PreToolUse") {
     process.stdout.write("antigravity:");
     const {name, args} = data.toolCall;
@@ -48,7 +48,7 @@ if ("toolCall" in data || data.hookEventName === "PreToolUse") {
     if (!value && required.includes(name)) throw Error();
     if ("cwd" in data) {
         cwd = data.cwd;
-        if (!cwd.startsWith("/") || /[\n\x00]/.test(cwd)) throw Error();
+        if (cwd !== "" && (!cwd.startsWith("/") || /[\n\x00]/.test(cwd))) throw Error();
     }
 } else {
     process.stdout.write("claude:");
@@ -83,8 +83,11 @@ kstack_hook_extract_field() {
   KSTACK_HOOK_CWD="${parsed%%$'\n'*}"
   parsed="${parsed#*$'\n'}"
   KSTACK_HOOK_VALUE="${parsed%.}"
-  # The agent and the hook process can run in different directories.
-  KSTACK_HOOK_CWD=$(cd -P -- "${KSTACK_HOOK_CWD:-.}" 2>/dev/null && pwd -P) || return 1
+  # An omitted cwd uses the hook directory. An explicit empty cwd means
+  # Antigravity has no workspace and must not inherit the hook directory.
+  if [ -n "$KSTACK_HOOK_CWD" ]; then
+    KSTACK_HOOK_CWD=$(cd -P -- "$KSTACK_HOOK_CWD" 2>/dev/null && pwd -P) || return 1
+  fi
 }
 
 # kstack_hook_json_string TEXT

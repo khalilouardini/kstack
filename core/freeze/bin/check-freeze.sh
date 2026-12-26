@@ -93,6 +93,10 @@ fi
 case "$FILE_PATH" in
   /*) ;; # already absolute
   *)
+    if [ -z "$KSTACK_HOOK_CWD" ]; then
+      kstack_hook_decision deny "[freeze] Cannot resolve a relative edit without a workspace."
+      exit 0
+    fi
     FILE_PATH="$KSTACK_HOOK_CWD/$FILE_PATH"
     ;;
 esac

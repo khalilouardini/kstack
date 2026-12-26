@@ -238,6 +238,10 @@ class HookTests(Fixture):
         call('freeze', '../relative', 'write_file', 'deny', Path='project files/new')
         call('freeze', self.home / 'missing', 'edit_file', 'deny', Path='project files/new')
         call('careful', self.allowed, 'run_command', 'deny', CommandLine='git push -f origin main')
+        call('careful', '', 'run_command', None, CommandLine='pwd')
+        call('careful', '', 'run_command', 'deny', CommandLine='rm -rf /')
+        call('freeze', '', 'write_file', None, Path=str(self.allowed / 'new'))
+        call('freeze', '', 'edit_file', 'deny', Path='project files/new')
         for bad in [None, False, '']:
             call('freeze', self.home, 'write_file', 'deny', Path=bad)
         call('freeze', self.home, 'edit_file', 'deny')

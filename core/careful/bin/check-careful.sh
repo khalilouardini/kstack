@@ -208,7 +208,7 @@ _kstack_git_subcommand_is_push() {
     elif printf '%s' "$CMD" | grep -qE '(^|[[:space:]])\+[^[:space:]]' 2>/dev/null; then
       _HAS_FORCE=1
     fi
-    if [ "$_HAS_FORCE" -eq 1 ]; then
+    if [ "$_HAS_FORCE" -eq 1 ] && [ -n "$KSTACK_HOOK_CWD" ]; then
       # Full branch path (slashed defaults like release/2.0 stay intact) and
       # FIXED-STRING token comparison — never interpolate a branch name into
       # an ERE (metacharacters would over/under-match).

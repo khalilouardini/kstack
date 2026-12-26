@@ -37,7 +37,8 @@ Check `/hooks` for the `run_command` matcher. Antigravity ignores skill
 frontmatter hooks. Registered commands run across sessions. User and workspace
 hooks **fail open** on crash, timeout, nonzero exit or invalid protojson.
 Decisions require exit 0 and valid JSON. `ask` respects Always Allow.
-The guard uses the agent's reported `cwd` for Git lookups. An invalid
+The guard uses the agent's reported `cwd` for Git lookups. An empty value
+means no workspace. Command checks still run without a Git lookup. An invalid
 directory or missing `run_command` command triggers an approval request.
 
 **Prompt-level on Codex and unregistered Antigravity.** Check each command

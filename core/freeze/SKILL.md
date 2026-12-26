@@ -106,9 +106,10 @@ Two edges resolve the other way, both correctly:
 
 ## Path resolution
 
-Resolve relative paths against Antigravity's reported `cwd` when supplied.
-An unusable agent directory or unresolved parent traversal denies the edit.
-Otherwise use the hook directory for relative paths. Double slashes are
+Resolve relative paths against Antigravity's reported `cwd`. An empty `cwd`
+means no workspace, so only absolute targets can be checked. An omitted
+`cwd` uses the hook directory. Invalid directories and unresolved parent
+traversal deny the edit. Double slashes are
 squeezed, a trailing slash is dropped, and symlinks are resolved through the
 **final** component (bounded at 40 hops, cycle-safe) on both the file and the
 boundary. Resolving only the parent would let an in-boundary symlink whose
