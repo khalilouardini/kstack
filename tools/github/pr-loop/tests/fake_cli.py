@@ -78,7 +78,9 @@ if '--help' in args:
     if mode == 'unsupported':
         print('old CLI without required flags')
     elif name == 'agy':
-        print('-p, --print, --prompt --output-format --model --effort')
+        # agy 1.6.4 writes its entire help screen to stderr, even on exit 0.
+        print('-p, --print, --prompt --output-format --model --effort',
+              file=sys.stdout if mode == 'help-stdout' else sys.stderr)
     else:
         print('--print --output-format --permission-mode --permission-prompts --model --effort --cd --output-last-message --config --enable')
     sys.exit(0)
@@ -108,7 +110,7 @@ assert args[-1].find(s['route']['head']) >= 0
 assert 'https://github.com/example/repo/pull/16' in args[-1]
 assert str(Path(s['skill']).resolve()) in args[-1]
 draft_in_scratch()
-s['posted'] = mode not in {'no-review', 'structured-blocked', 'structured-blocked-escaped'}
+s['posted'] = mode not in {'no-review', 'structured-blocked', 'structured-blocked-escaped', 'agy-denied'}
 state_path.write_text(json.dumps(s))
 if mode == 'posted-then-crash':
     print('fixture-secret', file=sys.stderr)
@@ -134,6 +136,9 @@ if mode == 'structured-blocked-escaped':
     report_text = report_text.replace('fixture-secret', 'fixture\\u002dsecret')
 if name == 'agy':
     assert args[-2] == '-p'
+    if mode == 'agy-denied':
+        emit({'conversation_id': SESSION, 'status': 'SUCCESS', 'response': '',
+              'denied_actions': [{'action': 'command', 'display_name': 'Bash'}]})
     emit({'conversation_id': SESSION, 'status': 'ERROR' if mode == 'error-envelope' else 'SUCCESS',
           'response': report_text})
 if name == 'claude':

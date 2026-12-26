@@ -217,11 +217,13 @@ model login or installed model CLI, only verified GitHub evidence. Codex uses `e
 
 For Antigravity the runner checks `agy --help`, `agy --version` and
 [`agy login --status`](https://antigravity.google/docs/cli/reference/).
+The help check reads both output streams because `agy` 1.6.4 prints usage to stderr.
 It runs `agy --output-format json --model "$MODEL" --effort "$EFFORT" -p "$PROMPT"`
 with the prompt immediately after `-p` and stdin closed. A successful
 [headless result](https://antigravity.google/docs/cli/headless/) requires
 exit 0, `status: SUCCESS` and the review JSON inside `response`. Headless
-permission denials can leave the CLI exit code at zero. Required operations
+permission denials can leave the CLI exit code at zero. An empty `response`
+with `denied_actions` blocks the round with a permission diagnostic. Required operations
 remain mandatory under the prompt-level contract and the runner independently
 checks the posted GitHub review. Missing CLI, auth, flags or evidence blocks.
 

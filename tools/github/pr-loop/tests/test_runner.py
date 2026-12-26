@@ -143,6 +143,17 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(f'<!-- antigravity-review head:{HEAD} -->', launch['args'][-1])
         self.assertEqual(self.scratches(), [])
 
+    def test_agy_help_on_stdout_is_also_supported(self):
+        result, report, _ = self.invoke(requested_reviewer='antigravity', mode='help-stdout')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['status'], 'REVIEW_CLEAR')
+
+    def test_agy_headless_denial_with_success_and_no_response(self):
+        result, report, _ = self.invoke(requested_reviewer='antigravity', mode='agy-denied')
+        self.assert_blocked(result, report)
+        self.assertIn('Antigravity tool permission denied', report['reason'])
+        self.assertEqual(report['reviewer_session']['id'], SESSION)
+
     def test_agy_reuse_without_cli_or_login_verifies_attribution(self):
         (self.fake / 'agy').unlink()
         result, report, state = self.invoke(requested_reviewer='antigravity', reuse=True)

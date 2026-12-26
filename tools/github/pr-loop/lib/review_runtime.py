@@ -244,7 +244,7 @@ def command(engine, repo, model, effort, prompt, report, fast=False):
     return args + [prompt]
 
 
-def run(argv, *, cwd, env=None, timeout=60, pass_fds=()):
+def run(argv, *, cwd, env=None, timeout=60, pass_fds=(), include_stderr=False):
     try:
         result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=timeout, pass_fds=pass_fds)
@@ -253,7 +253,7 @@ def run(argv, *, cwd, env=None, timeout=60, pass_fds=()):
     if result.returncode:
         # A child can echo a credential or full prompt; do not log stderr/argv.
         raise Blocked(f'{argv[0]} exited {result.returncode}; no verified review')
-    return result.stdout
+    return result.stdout + '\n' + result.stderr if include_stderr else result.stdout
 
 
 def check_cli(cli, repo, env, fast):
@@ -261,7 +261,8 @@ def check_cli(cli, repo, env, fast):
     if not shutil.which(cli):
         raise Blocked('missing reviewer CLI: ' + cli)
     help_args = [cli, 'exec', '--help'] if cli == 'codex' else [cli, '--help']
-    help_text = run(help_args, cwd=repo, env=env)
+    # agy 1.6.4 prints usage to stderr. Keep status, JSON and token reads stdout-only.
+    help_text = run(help_args, cwd=repo, env=env, include_stderr=cli == 'agy')
     required = {
         'codex': ['--cd', '--output-last-message', '--model', '--config'],
         'claude': ['--print', '--output-format', '--permission-mode', '--permission-prompts',
@@ -403,6 +404,8 @@ def cli_report(engine, text, secret=None):
                 or data.get('error') or not isinstance(data.get('response'), str)):
             raise Blocked('Antigravity failed or returned an incomplete report')
         text = data['response']
+        if not text.strip() and data.get('denied_actions'):
+            raise Blocked('Antigravity tool permission denied in headless mode; no reviewer report')
     elif engine == 'claude':
         data = decode(text)
         if isinstance(data, dict) and data.get('permission_denials'):
