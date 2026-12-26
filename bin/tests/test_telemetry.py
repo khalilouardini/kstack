@@ -186,12 +186,36 @@ class Telemetry(unittest.TestCase):
         events = batch(started_at=START)
         events[-4]['review']['status'] = 'FINDINGS'
         events[-4]['review']['findings'][0]['priority'] = 2
-        events.insert(-3, dict(events[5], head=events[-4]['head'], review_id=2))
         self.write('orchestrate/first/batch.json', events)
         result = self.report('--days', '1', '--until', END)['orchestrate']
-        self.assertEqual(result['arbitrations'], 2)
+        # Round two sends P2s straight to arbitration without a second event.
+        self.assertEqual(result['arbitrations'], 1)
         self.assertEqual(result['accepted_with_followups'], 1)
         self.assertEqual(result['severity']['P2'], 2)
+
+    def test_unsupported_legacy_journal_warns_without_counting_a_partial_dispatch(self):
+        events = batch()
+        events[-4]['review']['status'] = 'FINDINGS'
+        events[-4]['review']['findings'][0]['priority'] = 2
+        events.insert(-3, dict(events[5], head=events[-4]['head'], review_id=2))
+        self.write('orchestrate/legacy/batch.json', events)
+        report = self.report()
+        self.assertEqual(report['orchestrate']['rounds'], 0)
+        self.assertIn('unsupported', str(report['warnings']))
+
+    def test_multiple_reviewers_share_one_aggregate_report_per_head(self):
+        events = batch()[:4]
+        finding = events[-1]['review']['findings'][0]
+        primary = review(findings=[dict(finding, priority=3)], engine='codex')
+        second = review(rid=2, findings=[finding], engine='claude')
+        aggregate = review(findings=[finding], engine='codex', reviews=[primary, second])
+        events[-1]['review'] = aggregate
+        self.write('pr-loop/team-app-5.round-1.json', aggregate)
+        self.write('orchestrate/first/batch.json', events)
+        report = self.report()
+        self.assertEqual(report['pr_loop']['signal']['findings'], 1)
+        self.assertEqual(report['orchestrate']['rounds'], 1)
+        self.assertEqual(report['orchestrate']['severity'], dict(P0=0, P1=0, P2=1, P3=0))
 
     def test_rounds_and_quick_merges_use_distinct_pr_heads_across_dispatches(self):
         early = batch('TEAM/App')[:4]

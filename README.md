@@ -211,9 +211,13 @@ P75 uses nearest rank.
 
 Batch rounds count each reviewed head once per PR across selected dispatches.
 Copies with identical start records use the longest consistent journal.
-Conflicting histories are excluded with a warning. Arbitration and final
-acceptance require explicit journal records. A repair revokes a release.
-A saved CI phase alone cannot prove a rehold.
+The report warns when it skips conflicting histories or whole journals the
+current [batch helper](tools/linear/orchestrate/bin/batch) cannot replay.
+This excludes older batches outside the two-to-three-ticket limit and those
+with dependent fixes or explicit second-round arbitration. Only explicit
+arbitration events and final acceptance verdicts count. Automatic arbitration
+adds no event. A repair revokes a release. A saved CI phase alone cannot
+prove a rehold.
 
 Path buckets and paperwork matches are heuristics. Repeat `--keyword` to replace
 the default case-insensitive path and title substrings listed by `--help`.

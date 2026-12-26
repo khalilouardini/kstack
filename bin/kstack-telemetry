@@ -210,7 +210,7 @@ class Scorecard:
                         continue
                 snapshots[key] = events, tracks
             except (ValueError, OSError, AttributeError, KeyError, TypeError, IndexError):
-                self.warnings['invalid or unreadable batch journals skipped'] += 1
+                self.warnings['unsupported, invalid or unreadable batch journals skipped'] += 1
         for key, (events, tracks) in snapshots.items():
             if key in conflicts:
                 self.warnings['dispatches with conflicting histories excluded'] += 1
