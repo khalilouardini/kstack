@@ -1,7 +1,7 @@
 ---
 name: freeze
-version: 0.1.0
-description: Restrict Edit and Write to one directory for the session — every file outside the boundary is blocked, not warned. Use when asked to "freeze edits", "restrict edits to <dir>", "only edit this folder", "lock the editing scope", or while debugging, to stop unrelated code being "fixed" along the way. Clear it with /unfreeze. (kstack)
+version: 0.2.0
+description: Restrict file edits to one directory, hook-enforced on Claude Code and configured Antigravity, prompt-level on Codex. Use when asked to "freeze edits", "restrict edits to <dir>", "only edit this folder", "lock the editing scope", or while debugging, to stop unrelated code being "fixed" along the way. Clear it with /unfreeze. (kstack)
 hooks:
   PreToolUse:
     - matcher: "Edit"
@@ -63,8 +63,9 @@ you want the edit boundary and the command guard together.
 
    The trailing `/` is what stops `/src` from matching `/src-old`.
 
-4. **Tell the user** the boundary is set, that Edit and Write outside it are
-   blocked, that `/freeze` again changes it, and `/unfreeze` removes it.
+4. **Tell the user** the boundary, the actual enforcement mechanism below,
+   and that `/freeze` changes it and `/unfreeze` clears it. The state file is
+   shared across sessions and hosts using the same state directory.
 
 ## What is enforced, and by what mechanism
 
@@ -72,18 +73,24 @@ you want the edit boundary and the command guard together.
 on `Edit` and `Write`; the harness runs `bin/check-freeze.sh` before each call
 and honors a `deny`. The model's cooperation is not part of the mechanism.
 
-**On a host without `PreToolUse` hooks this degrades to prompt-level advice** —
-the boundary becomes a request, and nothing checks it. State which host you are
-on before telling anyone edits are blocked.
+**Hook-enforced on Antigravity only with an active `kstack-freeze` registration.**
+Use `bin/install --host antigravity --with-hooks` or the workspace
+`.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Verify the edit and write matcher in `/hooks`. Antigravity ignores skill
+frontmatter hooks. Its user and workspace hooks **fail open** on crash,
+timeout, nonzero exit or invalid protojson. Denial requires valid JSON and
+exit 0, even when the input is corrupt.
 
-**This is not a security boundary even where the hook runs.** Only `Edit` and
-`Write` are matched. `Read`, `Glob`, and `Grep` are unaffected by design, and a
-Bash command (`sed -i`, `tee`, a script) writes wherever it likes. It prevents
-accidents, not a determined agent and not an attacker.
+**Prompt-level on Codex and unregistered Antigravity.** Check the boundary
+before every edit and describe it as a request.
+
+The guard covers file edit and write tools only. It leaves reads, searches
+and shell writes unrestricted. A shell command can still write outside the
+boundary.
 
 ## Fail-closed polarity
 
-An unreadable payload **denies**. No JSON parser on `PATH`, a payload that is
+With an active boundary, the script **denies** an unreadable payload. No JSON parser on `PATH`, a payload that is
 not valid JSON, or a missing helper file all produce `deny` with a reason. This
 is the opposite of `/careful`, which asks in the same situations, and the
 asymmetry is deliberate: careful gates a decision a human is about to make
@@ -111,6 +118,6 @@ never internally.
 
 ## Deactivate
 
-`/unfreeze` deletes the state file; the hooks stay registered for the session
-and allow everything, since there is no boundary to enforce. Ending the session
-removes the hooks.
+`/unfreeze` deletes the shared state file. Registered hooks then allow edits
+anywhere. Ending a session clears Claude Code's skill hook. Antigravity's
+registration and the state file persist across sessions.

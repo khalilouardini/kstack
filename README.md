@@ -2,8 +2,8 @@
 
 # kstack
 
-A shared harness for Claude Desktop and Codex with 27 installable skills and
-four role contracts. Configure each project once, then use
+A shared harness for Claude Desktop, Codex and Google Antigravity with 27
+installable skills and four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
 the [interactive map](docs/skill-map.html) adds search and tier filters.
@@ -16,10 +16,11 @@ cd ~/projects/kstack
 bin/install --dry-run
 bin/install                      # Claude Code symlinks
 bin/install --host codex          # Codex pointer files
+bin/install --host antigravity    # Google Antigravity symlinks, add --with-hooks for global guards
 ```
 
-After shared changes merge, run `/update-stack` from any project to refresh the
-recorded canonical checkout and reinstall both hosts. `/update-stack --check`
+After shared changes merge, run `/update-stack` from any project to update the
+recorded canonical checkout and refresh installed hosts. `/update-stack --check`
 only audits the installation. It reports the installed SHA, host targets and
 project-local copies separately; dirty canonical checkouts stop the update.
 
@@ -28,7 +29,9 @@ to `<repo>/.agents/stack.yml` and fill in what applies. See
 [`project-template/ONBOARDING.md`](project-template/ONBOARDING.md).
 
 Read [host support](hosts/HOSTS.md) before relying on an enforcement claim.
-The Codex pointers do not install kstack's hooks. For a minimal setup, configure
+The Codex pointers do not install kstack's hooks. Antigravity guards need an
+active registration in `hooks.json` and fail open on execution errors.
+For a minimal setup, configure
 `gates.lint` and `gates.test`; add scope, tracker rules, identities, and
 `ci.checks` as the chosen workflow requires. Run `python3 bin/check-stack`
 in this repository to verify the stack and its documentation.
@@ -111,8 +114,8 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Optionally coordinates 2–3 named `/next` tickets in the Claude Desktop parent through plan checks, review and verified merges in triage order | Prompt-level, requires explicit batch and merge authorization |
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
-| [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code) |
-| [`/freeze`](core/freeze/SKILL.md) · [`/unfreeze`](core/unfreeze/SKILL.md) | Restricts Edit/Write to one directory; shell writes remain possible | **hook** (Claude Code) |
+| [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code, opt-in Antigravity), otherwise prompt-level |
+| [`/freeze`](core/freeze/SKILL.md) · [`/unfreeze`](core/unfreeze/SKILL.md) | Restricts Edit/Write to one directory; shell writes remain possible | **hook** (Claude Code, opt-in Antigravity), otherwise prompt-level |
 | [`/explain-diff-html`](core/explain-diff-html/SKILL.md) | Self-contained interactive page teaching a change, validator-gated | bundled validator |
 | [`/summarize-change`](core/summarize-change/SKILL.md) | Intent paragraph, a few main-change and eval bullets, then a PR-details appendix. `--tight` keeps the same structure, shorter. | prompt-level |
 
@@ -162,7 +165,7 @@ see [the identity configuration](CONVENTIONS.md#2-per-project-configuration--age
 | Skill | Does |
 |---|---|
 | [`/land`](core/land/SKILL.md) | Branch → gates green → atomic commits → PR. Carries the concurrent-session guards. **Stops at the PR** |
-| [`/update-stack`](core/update-stack/SKILL.md) | Refreshes the recorded shared checkout from main, reinstalls both hosts, and audits installed targets and project copies |
+| [`/update-stack`](core/update-stack/SKILL.md) | Updates the recorded shared checkout from main, refreshes installed hosts, and audits installed targets and project copies |
 | [`/health`](core/health/SKILL.md) | Runs the project's own gates, scores them, reports the trend |
 | [`/delivery-retro`](tools/github/delivery-retro/SKILL.md) | Was this period fruitful vs the previous equal period — refuses activity metrics |
 | [`/weekly-report`](tools/linear/weekly-report/SKILL.md) | Weekly GitHub and Linear contributions with optional `--user` filtering, project and eval progress, and gaps against the Notion plan |
@@ -225,7 +228,7 @@ core/               git + filesystem only
 roles/              gate contracts + the spec and triage pipelines
 tools/github/       needs gh
 tools/linear/       needs a Linear workspace
-hosts/HOSTS.md      what differs between Claude Code and Codex
+hosts/HOSTS.md      Claude Code, Codex and Antigravity adapters
 project-template/   stack.yml + onboarding for a consuming repo
 bin/                install, check-stack
 docs/               GitHub-rendered visual guide, interactive map, migration guides

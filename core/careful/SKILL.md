@@ -1,7 +1,7 @@
 ---
 name: careful
-version: 0.1.0
-description: Guard destructive shell commands — recursive delete, SQL DROP/TRUNCATE, force-push, git reset --hard, kubectl delete, docker prune — by asking before each one runs, and hard-denying recursive delete of / or $HOME and force-push to the default branch. Use when asked to "be careful", "safety mode", "careful mode", "prod mode", or before touching production or a shared environment. (kstack)
+version: 0.2.0
+description: Check destructive shell commands, including recursive deletes, force-pushes and SQL DROP. Claude Code and configured Antigravity hooks can ask or deny. Codex uses a prompt-level checklist. Use when asked to "be careful", "safety mode", "careful mode", "prod mode", or before touching production or a shared environment. (kstack)
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -30,13 +30,17 @@ on `Bash`; the harness runs `bin/check-careful.sh` before every Bash tool call
 and honors the returned decision. Nothing about this depends on the model
 choosing to comply.
 
-**On a host without `PreToolUse` hooks it degrades to prompt-level advice** —
-the tables below become a checklist the agent is asked to follow, and nothing
-checks that it did. Say which one you are on before claiming a command was
-guarded. A guarantee whose mechanism is absent is not a guarantee.
+**Hook-enforced on Antigravity only with an active `kstack-careful` registration.**
+Use `bin/install --host antigravity --with-hooks` or the workspace
+`.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Check `/hooks` for the `run_command` matcher. Antigravity ignores skill
+frontmatter hooks. Registered commands run across sessions. User and workspace
+hooks **fail open** on crash, timeout, nonzero exit or invalid protojson.
+Decisions require exit 0 and valid JSON. `ask` respects Always Allow.
 
-Session-scoped either way: invoking the skill registers the hook for that
-session, and ending the session removes it.
+**Prompt-level on Codex and unregistered Antigravity.** Check each command
+against the tables manually. State which mechanism is active before claiming
+a command was guarded.
 
 ## Hard deny (HIGH tier)
 
@@ -65,8 +69,7 @@ Constraints that keep the deny tier honest:
   whole tier silently inert. Comparison is per-token and fixed-string; a branch
   name is never interpolated into a regex.
 
-This is a best-effort advisory hard-stop, not a policy boundary. The escape
-hatch is ending the `/careful` session.
+This guard is best effort. It does not enforce a security policy.
 
 ## Ask tier (MEDIUM — always overridable)
 
@@ -90,7 +93,7 @@ Two ask-tier behaviors that are not families:
   full recursive delete.
 - **Unparseable payload asks.** No JSON parser on `PATH`, an unreadable payload,
   or a missing helper file all return `ask` with a reason saying so. The ask-tier
-  hook fails toward asking; it never falls silent.
+  hook requests approval if it can run and return a decision.
 
 ### Safe exception
 
@@ -110,11 +113,11 @@ skipped rather than breaking the hook.
 
 ## Deactivate
 
-End the conversation or start a new one — hooks are session-scoped. If you wired
-the hook at project level (appendix below), remove it from
-`.claude/settings.json` instead.
+Ending the session clears Claude Code's skill-scoped hook. Project-level Claude
+hooks remain in `.claude/settings.json`. Antigravity registrations persist
+until removed or disabled in the applicable `hooks.json`.
 
-## Appendix — wiring the hook always-on for a repo
+## Appendix — wiring the Claude Code hook always-on for a repo
 
 Skill-scoped is the default: the guard exists only in sessions where `/careful`
 was invoked. A repo that wants it on for **every** session wires the same script

@@ -1,6 +1,6 @@
 ---
 name: unfreeze
-version: 0.1.0
+version: 0.1.1
 description: Clear the edit boundary set by /freeze so Edit and Write are allowed everywhere again, reporting what the boundary was. Use when asked to "unfreeze", "unlock edits", "remove the freeze", "clear the edit boundary", or "allow all edits". (kstack)
 ---
 
@@ -32,7 +32,7 @@ and `check-freeze.sh` reads; do not resolve the state directory any other way.
 
 ## Report
 
-Tell the user the result verbatim from the command, then one line of
-consequence: the `/freeze` hooks remain registered for the rest of the session
-and now allow every path, because no state file exists for them to read. To set
-a new boundary, run `/freeze` again.
+Report the command result. Clearing the shared state affects every session
+using that state directory. It leaves registered hooks in place, including
+Antigravity's persistent `hooks.json` entries. Run `/freeze` to set a new
+boundary.

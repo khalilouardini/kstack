@@ -19,6 +19,9 @@
   After round two it arbitrates non-blockers and files valid P2 follow-ups.
   P0/P1 still require fixes and fresh independent review.
 - `/triage` saves reports in per-project state unless `triage_output_dir` is set.
+- `bin/install --host antigravity` links Google Antigravity skills. Add
+  `--with-hooks` to register persistent `/careful` and `/freeze` guards.
+  `/update-stack` refreshes installed hosts and preserves hook opt-in.
 
 ### Earlier changes
 

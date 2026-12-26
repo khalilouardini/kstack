@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # check-freeze.sh — PreToolUse hook for the /freeze skill
 # Reads JSON from stdin, checks if file_path is within the freeze boundary.
-# Returns a PreToolUse hookSpecificOutput with permissionDecision "deny" to block,
-# or {} to allow. The decision MUST be nested under hookSpecificOutput — Claude
-# Code ignores a top-level permissionDecision, which silently no-ops the block.
-#
 # Polarity: freeze is a DENY-tier hook, so an unreadable payload DENIES
 # (fail closed). A payload that parses but has no file_path is a non-file
 # tool — allow. This is the opposite edge-handling from careful's ask-tier
@@ -29,7 +25,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # (an if-guard cannot catch it) — the existence check must come first.
 _HOOK_HELPER="$SCRIPT_DIR/../../careful/bin/hook-extract.sh"
 if [ ! -f "$_HOOK_HELPER" ] || ! . "$_HOOK_HELPER" 2>/dev/null; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[freeze] Hook helpers unavailable (broken install?) - blocked, fail closed. Reinstall the stack or run /unfreeze."}}\n'
+  if [ "${KSTACK_HOOK_FORMAT:-}" = antigravity ]; then
+    printf '{"decision":"deny","reason":"[freeze] Hook helpers unavailable. Reinstall the stack."}\n'
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[freeze] Hook helpers unavailable (broken install?) - blocked, fail closed. Reinstall the stack or run /unfreeze."}}\n'
+  fi
   exit 0
 fi
 
@@ -64,12 +64,6 @@ if [ -z "$FREEZE_DIR" ]; then
   exit 0
 fi
 
-# Extract file_path from tool_input with the shared real-JSON parser.
-set +e
-FILE_PATH=$(kstack_hook_extract_field "$INPUT" file_path)
-EXTRACT_RC=$?
-set -e
-
 # Empty payload: DENY. Execution only reaches here with a boundary configured
 # (the no-boundary case returned above), and a PreToolUse hook always receives a
 # JSON payload — empty stdin means the invocation is broken, not that the tool
@@ -83,11 +77,12 @@ fi
 
 # Unparseable payload (or no parser available): DENY. A boundary hook that
 # allows what it cannot read is not a boundary.
-if [ "$EXTRACT_RC" -ne 0 ]; then
+if ! kstack_hook_extract_field "$INPUT" file_path; then
   kstack_hook_decision deny "[freeze] Could not parse the tool payload to check the freeze boundary. Blocked (fail closed). Freeze boundary: $FREEZE_DIR"
   exit 0
 fi
 
+FILE_PATH="$KSTACK_HOOK_VALUE"
 # Parsed fine but no file_path field: a non-file tool payload — allow.
 if [ -z "$FILE_PATH" ]; then
   echo '{}'
@@ -122,6 +117,7 @@ _resolve_path() {
     esac
     _i=$((_i + 1))
   done
+  [ ! -L "$_p" ] || return 1  # unresolved link or cycle
   # Resolve the deepest ancestor that EXISTS, then re-append the components that
   # do not exist yet. `cd`-ing only the immediate parent is not enough: creating
   # a file in a not-yet-created subdirectory leaves the whole path unresolved, so
@@ -134,15 +130,17 @@ _resolve_path() {
     _tail="$(basename "$_dir")/$_tail"
     _dir="$(dirname "$_dir")"
   done
-  _dir="$(cd "$_dir" 2>/dev/null && pwd -P || printf '%s' "$_dir")"
+  _dir="$(cd -P "$_dir" 2>/dev/null && pwd -P)" || return 1
   # At the filesystem root both dirname and basename are "/", so the naive
   # join produced "///" and the prefix test then rejected every real path --
   # a boundary of "/" denied everything instead of allowing everything.
   # Collapse the separators the join can duplicate.
   printf '%s/%s' "$_dir" "$_tail" | sed -e 's|/\{2,\}|/|g' -e 's|\(.\)/$|\1|'
 }
-FILE_PATH=$(_resolve_path "$FILE_PATH")
-FREEZE_DIR=$(_resolve_path "$FREEZE_DIR")
+if ! FILE_PATH=$(_resolve_path "$FILE_PATH") || ! FREEZE_DIR=$(_resolve_path "$FREEZE_DIR"); then
+  kstack_hook_decision deny "[freeze] Could not resolve the target or its boundary."
+  exit 0
+fi
 
 # Check: does the file path start with the freeze directory?
 # A boundary of "/" contains every absolute path, but the generic prefix below

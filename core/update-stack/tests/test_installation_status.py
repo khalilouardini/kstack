@@ -26,6 +26,7 @@ class InstallationStatus(unittest.TestCase):
         self.root = self.base / 'projects/stack checkout'
         self.home = self.base / 'user'
         self.codex = self.home / '.codex'
+        self.config = self.home / '.gemini/config'
         self.state = self.home / '.kstack'
         self.root.mkdir(parents=True)
         self.state.mkdir(parents=True)
@@ -67,10 +68,84 @@ class InstallationStatus(unittest.TestCase):
     def test_both_hosts_current_at_same_commit(self):
         result = self.audit()
         self.assertEqual(result['shared_status'], 'CURRENT')
-        for info in result['hosts'].values():
+        for host in ['claude', 'codex']:
+            info = result['hosts'][host]
             self.assertEqual((info['current'], info['expected'], info['issues']), (2, 2, []))
+        absent = result['hosts']['antigravity']
+        self.assertFalse(absent['installed'])
+        self.assertEqual(absent['issues'], [])
+        self.assertEqual(absent['hooks']['status'], 'ABSENT')
         self.assertFalse(result['complete_machine_audit'])
         self.assertIn('does not fetch', result['source']['freshness'])
+
+    def links(self, config):
+        directory = config / 'skills'
+        directory.mkdir(parents=True)
+        for name, path in self.canonical.items():
+            (directory / name).symlink_to(path.parent)
+        return directory
+
+    def test_antigravity_links_and_optional_hooks(self):
+        links = self.links(self.config)
+        hooks = self.config / 'hooks.json'
+        hooks.write_text('{"unrelated": {}}')
+        info = self.audit()['hosts']['antigravity']
+        self.assertTrue(info['installed'])
+        self.assertEqual((info['current'], info['expected'], info['issues']), (2, 2, []))
+        self.assertEqual(info['hooks']['status'], 'ABSENT')
+        hooks.write_text(json.dumps(module.bundle(self.root)))
+        self.assertEqual(self.audit()['hosts']['antigravity']['hooks']['status'], 'CURRENT')
+        (links / 'example-one').unlink()
+        (links / 'example-one').symlink_to(self.base / 'missing')
+        (links / 'removed').symlink_to(self.root / 'core/removed')
+        result = self.audit()
+        self.assertEqual(result['shared_status'], 'NEEDS_ATTENTION')
+        self.assertEqual(result['hosts']['antigravity']['current'], 1)
+        issues = result['hosts']['antigravity']['issues']
+        self.assertEqual({entry['skill'] for entry in issues}, {'example-one', 'removed'})
+
+    def test_antigravity_partial_disabled_or_foreign_hooks_report_drift(self):
+        self.links(self.config)
+        path = self.config / 'hooks.json'
+        entries = module.bundle(self.root)
+        partial = {'kstack-freeze': entries['kstack-freeze']}
+        disabled = {**entries, 'kstack-careful': {**entries['kstack-careful'], 'enabled': False}}
+        for data in [partial, disabled, module.bundle(self.base / 'another checkout')]:
+            path.write_text(json.dumps(data))
+            result = self.audit()
+            self.assertEqual(result['shared_status'], 'NEEDS_ATTENTION')
+            self.assertEqual(result['hosts']['antigravity']['hooks']['status'], 'NEEDS_ATTENTION')
+            self.assertEqual(json.loads(path.read_text()), data)
+        path.write_text('{broken')
+        self.assertEqual(self.audit()['hosts']['antigravity']['hooks']['status'], 'UNKNOWN')
+
+    def test_hooks_without_skill_links_are_incomplete(self):
+        self.config.mkdir(parents=True)
+        (self.config / 'hooks.json').write_text(json.dumps(module.bundle(self.root)))
+        result = self.audit()
+        self.assertEqual(result['shared_status'], 'NEEDS_ATTENTION')
+        self.assertEqual(len(result['hosts']['antigravity']['issues']), 2)
+
+    def test_empty_and_unrelated_antigravity_trees_are_not_installations(self):
+        skills = self.config / 'skills'
+        skills.mkdir(parents=True)
+        self.assertFalse(self.audit()['hosts']['antigravity']['installed'])
+        (skills / 'my-own-skill').mkdir()
+        self.assertFalse(self.audit()['hosts']['antigravity']['installed'])
+
+    def test_cli_uses_custom_antigravity_config_and_requires_an_installation(self):
+        shutil.rmtree(self.home / '.claude')
+        shutil.rmtree(self.codex)
+        self.assertEqual(self.audit()['shared_status'], 'NEEDS_ATTENTION')
+        custom = self.home / 'custom config'
+        self.links(custom)
+        env = dict(os.environ, HOME=str(self.home), CODEX_HOME=str(self.codex),
+                   KSTACK_STATE=str(self.state), ANTIGRAVITY_CONFIG_DIR=str(custom))
+        result = subprocess.run([sys.executable, str(HELPER)], env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        info = json.loads(result.stdout)['hosts']['antigravity']
+        self.assertEqual(info['directory'], str(custom / 'skills'))
+        self.assertEqual(info['current'], 2)
 
     def test_dirty_source_does_not_certify_current(self):
         (self.root / 'uncommitted.txt').write_text('preserve this')
@@ -144,7 +219,8 @@ class InstallationStatus(unittest.TestCase):
         self.git('worktree', 'add', '--detach', '-q', str(worktree))
         shutil.rmtree(worktree)
         proc = subprocess.run([sys.executable, str(HELPER), '--root', str(self.root)],
-                              env={**os.environ, 'HOME': str(self.home), 'CODEX_HOME': '', 'KSTACK_STATE': ''},
+                              env={**os.environ, 'HOME': str(self.home), 'CODEX_HOME': '',
+                                   'ANTIGRAVITY_CONFIG_DIR': '', 'KSTACK_STATE': ''},
                               text=True, capture_output=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         result = json.loads(proc.stdout)

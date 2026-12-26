@@ -287,4 +287,6 @@ For exact routing phrases and tie-break rules, read the canonical
 Read [host support](../hosts/HOSTS.md) before interpreting enforcement labels:
 the investigation rule is prompt-level; optional freeze hooks are separate.
 Kstack's Codex pointers do not register its guards, even though current Codex
-supports separately configured hooks.
+supports separately configured hooks. Antigravity guards are prompt-level
+unless active in `hooks.json` (global `--with-hooks` or workspace). Execution
+failures on those hooks fail open.

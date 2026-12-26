@@ -1,17 +1,18 @@
-# Hosts — what differs between `claude` and `codex`
+# Hosts — Claude Code, Codex and Google Antigravity
 
-Two hosts run this stack. This file describes the integration provided by this
-checkout's installer and adapters; a host may support features beyond it.
+These are the adapters provided by this checkout. Check active skills and hooks
+in the host before relying on them.
 
-| | `claude` (Claude Code) | `codex` (Codex CLI) |
-|---|---|---|
-| Installer output | `~/.claude/skills/<name>` | `${CODEX_HOME:-~/.codex}/skills/<name>/SKILL.md` |
-| Mechanism | **symlink** per skill → the canonical directory in this repo | **generated pointer file** per skill |
-| Body of the skill | read through the symlink; edits are live | never copied; the pointer sends the agent to the canonical path |
-| Kstack hook registration | skill frontmatter registers `PreToolUse` | installer writes no hook configuration |
-| Enforcement of `careful` / `freeze` | hook-enforced | **prompt-level in this integration** |
-| Tool vocabulary in prose | named tools (`Read`, `Bash`, …) resolve | name the capability, not the tool |
-| Regeneration needed after an edit | no | yes, whenever frontmatter changes; body edits remain live |
+| | `claude` (Claude Code) | `codex` (Codex CLI) | `antigravity` (Google Antigravity / `agy`) |
+|---|---|---|---|
+| Installer output | `~/.claude/skills/<name>` | `${CODEX_HOME:-~/.codex}/skills/<name>/SKILL.md` | `${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}/skills/<name>` |
+| Mechanism | **symlink** to canonical directory | **generated pointer file** | **symlink** to canonical directory |
+| Body of the skill | live through link | read from canonical path | live through link |
+| Frontmatter | `name`, `description`, `hooks:` | `name`, `description` | `name`, `description` for progressive disclosure |
+| Kstack hook registration | skill frontmatter registers `PreToolUse` | none | native `PreToolUse` in `hooks.json` via `--with-hooks` or workspace configuration |
+| Enforcement of `careful` / `freeze` | hook-enforced when active | **prompt-level** | **prompt-level** unless registered and active, then **hook-enforced** with fail-open execution errors |
+| Tool vocabulary | `Read`, `Bash`, `Edit`, `Write` | name the capability | `run_command`, `read_file`, `edit_file`, `write_file` |
+| Regeneration after an edit | none | regenerate on frontmatter change | none for skill edits, refresh changed hook registrations |
 
 ## Install
 
@@ -23,6 +24,15 @@ build step. A skill's `bin/` scripts are reached *through* that symlink, which i
 why every script resolves its own location with
 `cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P` (CONVENTIONS §3) rather than
 assuming a repo-relative path.
+
+**`antigravity`** — `bin/install --host antigravity` uses the same live
+symlinks and safeguards as Claude Code. `--force` can replace a symlink, never
+a real directory or file. The global [skill directory](https://antigravity.google/docs/skills/)
+defaults to `~/.gemini/config/skills`. Workspace skills remain under
+`.agents/skills/<name>`. Set `ANTIGRAVITY_CONFIG_DIR` for a custom installation
+and audit root, and verify the host actually loads that location. Check
+`/skills` in the CLI. To opt into the global guards, add `--with-hooks`.
+See [Hooks](#hooks) before enabling them.
 
 **`codex`** — `bin/install --host codex` generates a pointer file at
 `~/.codex/skills/<name>/SKILL.md`. A pointer is not a copy of the procedure: it
@@ -47,13 +57,14 @@ duplicate names, so explicitly select or read the project contract when both exi
 
 Invoke `/update-stack` to update the recorded root in
 `${KSTACK_STATE:-$HOME/.kstack}/stack-root` from the remote default branch and
-run that checkout's installer for both hosts. The canonical checkout must be
+refresh installed adapters, retaining Antigravity hook opt-in. The canonical checkout must be
 clean and able to fast-forward; local edits are preserved by stopping, never
 stashed/reset automatically. `/update-stack --check` is read-only and labels
 its remote-tracking evidence as potentially stale.
 
 The read-only `core/update-stack/bin/installation-status` helper verifies every
-expected Claude symlink and Codex pointer's target/name/version/description,
+expected Claude and Antigravity link, Antigravity hook entries when present,
+Codex pointer targets and copied metadata,
 root record and source SHA. It can scan explicit projects and immediate sibling
 repos plus their registered worktrees for local skill copies. Global installation
 status and project-local copies are separate results, with the scan boundary
@@ -87,16 +98,45 @@ For two or three explicitly authorized `/next` tickets, the
 message and resume the same child sessions. If these capabilities are
 unavailable, stop the batch and report the missing capability. Standalone
 selection, dispatch and cross-model review remain available under their own
-requirements. The parent coordinates by prompt. Neither adapter installs a
+requirements. The parent coordinates by prompt. No adapter installs a
 background worker.
 
-## Hooks — the one difference that changes a guarantee
+## Hooks
 
 Claude Code reads a `hooks:` block in skill frontmatter and runs the named
 command before every matching tool call, honoring the returned `deny` / `ask`
 decision. That is how `core/careful` blocks `rm -rf /` and how `core/freeze`
 blocks an `Edit` outside the boundary. Neither depends on the model choosing to
 comply.
+
+Antigravity ignores `hooks:` in skill frontmatter. It has [native hooks](https://antigravity.google/docs/hooks/?tab=cli)
+for `PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `PreInvocation` and
+`PostInvocation`. Without active registration the guards are **prompt-level**.
+
+- `bin/install --host antigravity --with-hooks` merges two named entries in
+  `~/.gemini/config/hooks.json` (or the configured root) atomically. It
+  reserves `kstack-careful` for `run_command` and `kstack-freeze` for
+  `edit_file|write_file`. Inspect with `--dry-run`. An ordinary install leaves
+  hook configuration alone. `--uninstall` removes the two entries and owned
+  skill links, preserving other hooks.
+- For workspace-only enforcement, use the symlink install without `--with-hooks`
+  and merge the same [generated entries](antigravity_hooks.py) into the trusted
+  workspace's `.agents/hooks.json`. Run `python3 hosts/antigravity_hooks.py` to
+  print the bundle for this checkout. It uses absolute paths and Bash on Unix.
+  Inspect active hooks with `/hooks` in the CLI.
+- Registered hooks run across sessions, including before invoking either skill.
+  The command guard always checks matching calls. The edit guard checks a
+  boundary shared by all sessions using the same `KSTACK_STATE` until
+  `/unfreeze` clears it. Shell writes remain outside the edit guard.
+- User and workspace hooks **fail open** on non-zero exit, timeout, crash
+  or invalid output. Unlike [Claude Code](https://code.claude.com/docs/en/hooks),
+  where exit 2 can block a tool call, Antigravity requires exit 0 and strict
+  camelCase protojson, with no unknown keys. Return `{}` to defer to host
+  policy, `{"decision":"deny","reason":"..."}` to block, or
+  `{"decision":"ask","reason":"..."}` to request approval (subject to
+  Always Allow). The adapter pins `KSTACK_HOOK_FORMAT=antigravity` so even
+  unreadable input gets the right envelope. Claude uses nested
+  `hookSpecificOutput.permissionDecision` instead.
 
 Current [Codex hook documentation](https://learn.chatgpt.com/docs/hooks) includes
 `PreToolUse` configured through `hooks.json`, config tables, or plugins. Kstack's
@@ -115,7 +155,7 @@ Consequences, stated so nobody has to infer them:
    which is a different, weaker sentence, and the honest one.
 3. **The enforcement label in CONVENTIONS §5 is per host, not per skill.** A
    skill labelled *hook-enforced* is hook-enforced on `claude` and prompt-level
-   on `codex`. The skill file says which; this file says why.
+   on `codex`. On `antigravity` verify that the matching hook is active.
 4. **Tool-list enforcement is a separate mechanism from hooks.** Claude Code's
    agent definitions carry a `tools:` allowlist the harness enforces, which is
    what makes three of the four role contracts read-only by construction. A host
@@ -123,19 +163,18 @@ Consequences, stated so nobody has to infer them:
    before claiming a role cannot write on that host. Do not assume hooks and
    tool lists degrade together; they are independent.
 
-The investigation rule is prompt-level on both hosts. Its optional freeze
+The investigation rule is prompt-level on every host. Its optional freeze
 boundary is a separate guard. Do not label the whole debugging procedure as
 hook-enforced because one optional step can register a hook.
 
 ## Tool names and phrasing
 
 Claude Code exposes tools by name — `Read`, `Write`, `Edit`, `Grep`, `Glob`,
-`Bash`, and a subagent dispatch tool. Codex exposes a different surface with
-different names.
+`Bash`, and a subagent dispatch tool. Codex and Antigravity expose different tool names.
 
 **Canonical procedure text names the capability, not the harness's tool.** Write
 "read the file", "run this command", "search the repo for", "dispatch the role
-as a subagent". Those sentences execute correctly on both hosts and need no
+as a subagent". Those sentences execute correctly across hosts and need no
 rewrite rule.
 
 Three places a Claude tool name is legitimately required, and where each belongs:
@@ -147,20 +186,20 @@ Three places a Claude tool name is legitimately required, and where each belongs
 | A note that a step needs a shell because no read-only alternative exists | the adapter's host-specific notes section |
 
 Never in the procedure body. A tool name in the body is a sentence that is
-subtly wrong on one of the two hosts, and the wrongness is invisible until
+subtly wrong on another host, and the wrongness is invisible until
 somebody runs it there.
 
 ## Frontmatter — which fields each host honors
 
-| Field | `claude` | `codex` | Notes |
-|---|---|---|---|
-| `name` | yes | yes | invocation name; must match the directory name |
-| `description` | yes — loaded every session | yes | the routing surface. 1024-byte cap, target ≤500 (CONVENTIONS §3) |
-| `version` | not read by the harness | not read by the harness | read by humans and by `bin/check-stack`. See below |
-| `hooks:` | yes — registers `PreToolUse` | not copied into kstack pointers | use an actual host hook configuration to register guards |
-| `tools:` (role adapters) | yes — enforced allowlist | verify on the host | not a skill field; role adapters only |
+| Field | `claude` | `codex` | `antigravity` | Notes |
+|---|---|---|---|---|
+| `name` | yes | yes | yes | invocation name; must match the directory name |
+| `description` | yes — loaded every session | yes | yes — progressive disclosure | the routing surface. 1024-byte cap, target ≤500 (CONVENTIONS §3) |
+| `version` | not read by the harness | not read by the harness | ignored | read by humans and by `bin/check-stack`. See below |
+| `hooks:` | yes — registers `PreToolUse` | not copied into kstack pointers | ignored, use `hooks.json` | use an actual host hook configuration to register guards |
+| `tools:` (role adapters) | yes — enforced allowlist | verify on the host | verify on the host | not a skill field; role adapters only |
 
-This table covers fields kstack uses, not every field either host supports.
+This table covers fields kstack uses, not every field a host supports.
 Verify additional host-specific metadata against that host's current schema.
 
 ## Adapters never restate procedure
@@ -174,7 +213,7 @@ adapters. An adapter contains exactly three things:
 
 It never contains the procedure. This is CONVENTIONS §4, and the reason is
 specific: a second copy of a prompt drifts, and the drift stays invisible until
-the two hosts return different verdicts on the same PR — at which point neither
+different hosts return different verdicts on the same PR — at which point neither
 answer is trustworthy and there is no record of which copy is current.
 
 If an adapter *needs* to say something the canonical file does not, that is a
@@ -203,7 +242,7 @@ identical to a fresh one.
 An absent pointer tree is not a failure: it means Codex is not installed on this
 machine, which is a supported state, not drift.
 
-On `claude` the symlink makes staleness structurally impossible, which is
+On `claude` and `antigravity` the symlink makes staleness structurally impossible, which is
 exactly why the version field is easy to forget to bump — the host you develop
 on never punishes you for it. Bump it anyway.
 
@@ -212,10 +251,10 @@ Two rules that keep the detector working:
 - **Bump on behavior change, not on typo fixes.** A version that moves on every
   edit is noise and stops being read.
 - **Never edit a generated pointer file by hand.** The next regeneration
-  overwrites it, and until then the two hosts run different instructions with
+  overwrites it, and until then different hosts run different instructions with
   matching version numbers — the one failure mode the field exists to catch.
 
-## Adding a third host
+## Adding another host
 
 A host is a five-field tuple: install path, linking mechanism, frontmatter
 fields honored, hook support, tool vocabulary. Write those five down in the

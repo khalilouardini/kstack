@@ -5,9 +5,12 @@
 #   bin/install --dry-run            print what would happen, change nothing
 #   bin/install --force              also replace symlinks that point somewhere else
 #   bin/install --uninstall          remove only the links this repo owns
+#   bin/install --host antigravity  link skills into ${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}/skills/
+#       --with-hooks                merge kstack-careful and kstack-freeze into hooks.json
+#       --uninstall                 remove both registrations and owned links
 #   bin/install --host codex         generate ~/.codex/skills/<name>/SKILL.md pointers
 #
-# The claude host gets symlinks, so editing the repo is live. The codex host gets
+# Claude and Antigravity get symlinks, so editing the repo is live. The codex host gets
 # a generated pointer file per skill. This is this installer's existing layout,
 # not a limitation of Codex symlink support; see hosts/HOSTS.md for current
 # discovery paths. Pointers reference rather than duplicate the procedure.
@@ -22,6 +25,7 @@ HOST="claude"
 DRY=0
 FORCE=0
 UNINSTALL=0
+WITH_HOOKS=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,6 +33,7 @@ while [ $# -gt 0 ]; do
     --host=*)    HOST="${1#*=}"; shift ;;
     --dry-run|-n) DRY=1; shift ;;
     --force|-f)  FORCE=1; shift ;;
+    --with-hooks) WITH_HOOKS=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help)   awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' \
                    "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -39,8 +44,16 @@ done
 case "$HOST" in
   claude) DEST="$HOME/.claude/skills" ;;
   codex)  DEST="${CODEX_HOME:-$HOME/.codex}/skills" ;;
-  *)      echo "install: unknown host '$HOST' (expected: claude, codex)" >&2; exit 2 ;;
+  antigravity)
+    CONFIG_DIR="${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}"
+    DEST="$CONFIG_DIR/skills" ;;
+  *) echo "install: unknown host '$HOST' (expected: claude, codex, antigravity)" >&2; exit 2 ;;
 esac
+
+if [ "$WITH_HOOKS" -eq 1 ] && [ "$HOST" != antigravity ]; then
+  echo "install: --with-hooks requires --host antigravity" >&2
+  exit 2
+fi
 
 ROWS=()
 COUNT_OK=0
@@ -89,7 +102,7 @@ owned_by_repo() { # owned_by_repo LINK
   case "$target/" in "$REPO"/*) return 0 ;; *) return 1 ;; esac
 }
 
-install_claude() { # install_claude SRC NAME
+install_symlink() { # install_symlink SRC NAME
   local src="$1" name="$2" link="$DEST/$name"
   if [ -L "$link" ]; then
     local cur
@@ -160,7 +173,7 @@ EOF
 
 uninstall_one() { # uninstall_one SRC NAME
   local name="$2" link="$DEST/$name"
-  if [ "$HOST" = "claude" ]; then
+  if [ "$HOST" != "codex" ]; then
     if [ -L "$link" ] && owned_by_repo "$link"; then
       run rm -f "$link"; row removed "$name" "$link"
     elif [ -L "$link" ]; then
@@ -194,13 +207,29 @@ uninstall_one() { # uninstall_one SRC NAME
   fi
 }
 
+antigravity_hooks() {
+  local action
+  set -- --path "$CONFIG_DIR/hooks.json" "$@"
+  if [ "$UNINSTALL" -eq 1 ]; then set -- "$@" --uninstall; fi
+  if [ "$DRY" -eq 1 ]; then set -- "$@" --dry-run; fi
+  action=$(python3 "$REPO/hosts/antigravity_hooks.py" "$@") || return 1
+  row "$action" hooks.json "kstack-careful, kstack-freeze in $CONFIG_DIR/hooks.json"
+}
+
+if [ "$HOST" = antigravity ] && [ "$UNINSTALL" -eq 1 ]; then
+  antigravity_hooks
+elif [ "$WITH_HOOKS" -eq 1 ]; then
+  # Validate an existing configuration before changing any symlinks.
+  python3 "$REPO/hosts/antigravity_hooks.py" --path "$CONFIG_DIR/hooks.json" --dry-run >/dev/null
+fi
+
 while read -r src; do
   [ -n "$src" ] || continue
   name="$(basename "$src")"
   if [ "$UNINSTALL" -eq 1 ]; then
     uninstall_one "$src" "$name"
-  elif [ "$HOST" = "claude" ]; then
-    install_claude "$src" "$name"
+  elif [ "$HOST" != "codex" ]; then
+    install_symlink "$src" "$name"
   else
     install_codex "$src" "$name"
   fi
@@ -209,6 +238,13 @@ $(skill_dirs)
 EOF
 
 if [ "$UNINSTALL" -eq 0 ]; then
+  if [ "$WITH_HOOKS" -eq 1 ]; then
+    if [ "$COUNT_SKIPPED" -eq 0 ]; then
+      antigravity_hooks
+    else
+      row skipped hooks.json "resolve skipped skills before registering hooks"
+    fi
+  fi
   if [ "$DRY" -eq 0 ]; then
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$REPO" > "$STATE_DIR/stack-root"

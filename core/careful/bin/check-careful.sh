@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # check-careful.sh — PreToolUse hook for the /careful skill
-# Reads JSON from stdin, checks the Bash command for destructive patterns.
+# Reads JSON from stdin, checks the shell command for destructive patterns.
 # Two tiers:
 #   HIGH   — a tiny set of catastrophic SIMPLE commands returns "deny"
 #            (best-effort advisory hard-stop, not a policy boundary).
 #   MEDIUM — the destructive families below return "ask" (always overridable).
-# The decision MUST be nested under hookSpecificOutput — Claude Code ignores a
-# top-level permissionDecision, which silently no-ops the warning.
 set -euo pipefail
 
-# Read stdin (JSON with tool_input)
+# Read the PreToolUse payload from stdin.
 INPUT=$(cat)
 
 # Shared JSON helpers (extractor + encoder) — one copy for careful AND freeze.
@@ -25,11 +23,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # fatal case on its own.
 _HOOK_HELPER="$SCRIPT_DIR/hook-extract.sh"
 if [ ! -f "$_HOOK_HELPER" ] || ! . "$_HOOK_HELPER" 2>/dev/null; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[careful] Hook helpers unavailable (broken install?) - cannot safety-check this command. Approve only if you know what it does."}}\n'
+  if [ "${KSTACK_HOOK_FORMAT:-}" = antigravity ]; then
+    printf '{"decision":"ask","reason":"[careful] Hook helpers unavailable. Reinstall the stack."}\n'
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[careful] Hook helpers unavailable (broken install?) - cannot safety-check this command. Approve only if you know what it does."}}\n'
+  fi
   exit 0
 fi
 
-# Extract the "command" field value from tool_input with a real JSON parser.
+# Extract the "command" field value with a real JSON parser.
 #
 # A grep-based extractor
 #   grep -o '"command"[[:space:]]*:[[:space:]]*"[^"]*"'
@@ -44,18 +46,13 @@ fi
 # Parse the payload properly instead, and fail CLOSED when it cannot be parsed
 # at all — a hook that gates destructive commands must not allow-by-default on
 # unreadable input.
-set +e
-CMD=$(kstack_hook_extract_field "$INPUT" command)
-EXTRACT_RC=$?
-set -e
-
-# No parser available, or the payload is not parseable JSON. Fail closed.
-if [ "$EXTRACT_RC" -ne 0 ] && [ -n "$INPUT" ]; then
+if ! kstack_hook_extract_field "$INPUT" command; then
   kstack_hook_decision ask "[careful] Could not parse the tool payload to safety-check this command. Approve only if you know what it does."
   exit 0
 fi
 
-# Parsed fine, but there is genuinely no command field (non-Bash payload) — allow.
+CMD="$KSTACK_HOOK_VALUE"
+# A non-command tool payload needs no check.
 if [ -z "$CMD" ]; then
   echo '{}'
   exit 0
@@ -167,7 +164,7 @@ if [ "$_IS_SIMPLE" -eq 1 ]; then
     done
     set +f
     if [ "$_ROOT_TARGETS" -eq 1 ] && [ "$_SAFE_TARGETS" -eq 0 ]; then
-      kstack_hook_decision deny "[careful][HIGH] Recursive delete of / or the home directory is blocked while /careful is active. If you truly mean it, end the /careful session first."
+      kstack_hook_decision deny "[careful][HIGH] Recursive delete of / or the home directory is blocked while /careful is active."
       exit 0
     fi
   fi
@@ -254,7 +251,7 @@ _kstack_git_subcommand_is_push() {
           [ -n "$_CURRENT_BRANCH" ] && [ "$_CURRENT_BRANCH" = "$_DEFAULT_BRANCH" ] && _TARGETS_DEFAULT=1
         fi
         if [ "$_TARGETS_DEFAULT" -eq 1 ]; then
-          kstack_hook_decision deny "[careful][HIGH] Force-push to the default branch ($_DEFAULT_BRANCH) is blocked while /careful is active. Use --force-with-lease on a feature branch, or end the /careful session if you truly mean it."
+          kstack_hook_decision deny "[careful][HIGH] Force-push to the default branch ($_DEFAULT_BRANCH) is blocked while /careful is active. Use --force-with-lease on a feature branch."
           exit 0
         fi
       fi
