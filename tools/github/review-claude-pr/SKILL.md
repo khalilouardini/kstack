@@ -1,6 +1,6 @@
 ---
 name: review-claude-pr
-version: 0.8.1
+version: 0.8.2
 description: Review an open agent-built PR (Codex- or Claude-attributed, including maintainer-opened PRs) and immediately post prioritized P0–P3 findings as the configured reviewer account (Codex by default). Review-only — never edits, commits, pushes, approves, or resolves. Use when asked to "review the bot's PR", "review this PR as Codex", "review PR #N", or "/review-claude-pr [PR# | URL]". (kstack)
 ---
 
@@ -372,6 +372,16 @@ One concise assessment, followed by material test gaps or residual risks.
 
 <!-- <REVIEW_MARKER> head:<full-head-sha> -->
 ```
+
+End each numbered finding at the closing backtick. When the cited file or line is
+deleted by the PR, append exactly ` (deleted line)` after that backtick, for a
+single line or a range:
+
+```markdown
+3. **[P2] Short title** — `path/to/removed.py:2` (deleted line)
+```
+
+`/pr-loop` rejects any other trailing text as a malformed finding.
 
 Omit `Findings` when there are none. For a clean review, post a `COMMENT` review
 whose assessment says `No findings.` and still includes the actual engine attribution and
