@@ -1,7 +1,7 @@
 ---
 name: next
-version: 0.13.0
-description: Recommend one scoped Linear issue or a compatible parallel batch using live blockers, active work and file overlaps. Selection is read-only. Propose fresh Claude child sessions and delegate merges only for an explicitly authorized small batch. Use when asked to "pick my next ticket", "what should I work on next", or "what can I run in parallel". (kstack)
+version: 0.14.0
+description: Recommend one scoped Linear issue or a compatible parallel batch using live blockers, active work and file overlaps. Selection is read-only. Propose fresh child sessions and delegate merges only for an explicitly authorized small batch. Use when asked to "pick my next ticket", "what should I work on next", or "what can I run in parallel". (kstack)
 ---
 
 # next — what to pick up now
@@ -10,7 +10,7 @@ description: Recommend one scoped Linear issue or a compatible parallel batch us
 
 Someone needs to decide what starts now, and the tracker holds more open work
 than fits in one head. Invoke as
-`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--fast]`.
+`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--fast] [--executor claude|codex|antigravity] [--model <name>] [--effort <level>]`.
 Use `/triage` for unfinished GitHub work, `/spec` for a new idea's scope
 and `/linear-steward` for tracker repairs.
 
@@ -21,10 +21,11 @@ Recommend **one** issue and show up to two runners-up for context. With
 ## Parent handoff
 
 Read [references/dispatch.md](references/dispatch.md) on every invocation.
-Selection is read-only. Propose a fresh Claude child session under this
-`/next` parent for each new engineering kickoff, using the latest available
-Opus (minimum 5.5), effort High. Apply the completion check even for one
-ticket or a planning proposal. Report launch capability gaps explicitly.
+Selection is read-only. Propose a fresh child session under this `/next`
+parent for each new engineering kickoff. Resolve and announce its executor,
+model and effort from explicit flags, then the project's `dispatch` block,
+then documented defaults. Keep ranking and reviewer settings independent.
+Apply the completion check even for a single issue or a planning proposal.
 
 After authorized dispatch, follow [After launch](references/dispatch.md#after-launch).
 Ordinary dispatch leaves plan approval and merging with the human. Run
@@ -446,7 +447,7 @@ Do not drop this requirement when shortening a parallel kickoff.
 End every paste-ready implementation paragraph with direct instructions like
 these, including when `--parallel` collapses to one track.
 
-> Preserve truthful Codex or Claude commit attribution. Use `/land` to open your
+> Credit the actual implementation engine in commits. Use `/land` to open your
 > PR. Verify the PR number and open state for your branch on GitHub and immediately
 > run `/pr-loop <PR#>` in this session and worktree. Start without waiting for
 > sibling PRs, CI, or another prompt. Report the loop result with the PR. If
@@ -517,7 +518,7 @@ unblocks or de-risks.>
 - PR #<number> — <title> — @<author>: unused — no gated-candidate overlap, all scopes verified (or unused status unverified — <unknown scope ids>)
 
 **Kickoff:** <implementation, bounded planning, human action or resume instruction>
-**Dispatch:** <one child under this /next session per new engineering kickoff; fresh context; latest Opus >=5.5; High; verified IDs or explicit pending/blocked fields; none with reason for human/resume/empty results>
+**Dispatch:** <one fresh child per engineering kickoff under this /next session, executor, model, effort and sources, verified IDs or pending/blocked fields, none with reason for human/resume/empty results>
 
 ---
 
@@ -622,7 +623,7 @@ must constrain selection. Explain the difference with cited evidence.
 ## Rules
 
 - **Always propose dispatch for new engineering kickoffs.** One child per issue
-  under the `/next` coordinator, fresh context, latest Opus >=5.5, explicit High.
+  under the `/next` coordinator, fresh context, explicit executor, model and effort.
   Apply references/dispatch.md's completion check; a task paragraph alone fails.
 - **Default mode: one recommendation, up to three ranked.** The #1 is the
   decision; 2 and 3 exist so the reader can see what it beat. Never present three

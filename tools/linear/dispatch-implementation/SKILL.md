@@ -1,6 +1,6 @@
 ---
 name: dispatch-implementation
-version: 0.8.0
+version: 0.9.0
 description: Start one approved Linear issue in an isolated branch and worktree, update its tracker status only after that evidence exists, and route a plan-only executor before implementation. Use when asked to "start this ticket", "tackle ISSUE-123", "dispatch this issue", or "/dispatch-implementation ISSUE-123". Not for choosing the next issue or certifying completion. (kstack)
 ---
 
@@ -8,11 +8,11 @@ description: Start one approved Linear issue in an isolated branch and worktree,
 
 ## When to invoke
 
-An existing, approved Linear issue is ready to be picked up by Claude or Codex.
+An existing, approved Linear issue is ready for an implementation session.
 Invoke as:
 
 ```text
-/dispatch-implementation <ISSUE-ID> [--executor claude|codex] [--model <name>] [--effort <level>] [--from-next <parent-session-id>] [--plan-only]
+/dispatch-implementation <ISSUE-ID> [--executor claude|codex|antigravity] [--model <name>] [--effort <level>] [--from-next <parent-session-id>] [--plan-only]
 ```
 
 The exact issue identifier is required. Invoking this skill is explicit authorization
@@ -28,15 +28,18 @@ starting work that has no approved issue.
 
 For a `/next` handoff (`--from-next <parent-session-id>`), first read
 `tools/linear/next/references/dispatch.md` from the physical stack root. Require
-the explicit Claude executor, resolved latest Opus >=5.5 model and `--effort high`.
-Only an explicit later user override may change those requested settings; retain
-that instruction and verify the actual settings against it rather than defaults.
+explicit `--executor`, `--model` and `--effort` matching the authorized proposal
+or a recorded explicit user override. Keep each source with the handoff.
 Before any workspace/status write, verify that this is the separate fresh ticket
-child of the named `/next` session and read back its actual model/effort/context.
+child of the named `/next` session. Read back and report the actual executor,
+concrete model ID, effort and context against the request.
 Missing values, a mismatch or unavailable verification → stop with Dispatch blocked;
 never choose a substitute or execute in the coordinator. Omitting the origin flag
 does not waive this contract when the kickoff identifies a `/next` handoff.
-Ordinary invocations without that origin retain their existing executor policy.
+For ordinary invocations, follow §4. Before writes, check that any explicit
+executor, model and effort can be honored. With `--plan-only`, verify them
+against the current session. Block unsupported or unverifiable requests
+without substituting another executor or settings.
 
 Read `.agents/stack.yml` from the consuming repository, then read the file named by
 `workspace_contract` in full. Verify scope against `scope_doc` when configured
@@ -170,6 +173,8 @@ with a hard read-only/plan-only boundary:
 
 - Claude: plan permission mode in the isolated worktree.
 - Codex: read-only sandbox with a plan-only output contract.
+- Antigravity requires a verified host-enforced read-only mode for this
+  standalone launch. If unavailable, block and report the limitation.
 
 The plan must cite the issue's acceptance criteria and name the files, tests, and
 risks it expects to touch. It may refine the technical approach; it may not reopen
@@ -210,7 +215,7 @@ has actually produced.
   contract and an independent review, evaluation, or steward reconciliation.
 - Never merge automatically.
 
-The completion handoff reports: issue id and URL, executor/model, branch, absolute
+The completion handoff reports: issue id and URL, executor/model/effort, branch, absolute
 worktree path, current Linear status with read-back result, plan approval state, PR
 if any, tests run, acceptance evidence (including frontend demo/screenshot links
 and revision when applicable), blockers, and the next parent or human checkpoint.

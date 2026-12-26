@@ -88,10 +88,20 @@ protected_branches: []          # fnmatch globs (`demo/*`) matched against the
 role_appendix_dir: <path|null>  # per-role project appendices (traps, factories, gates)
 spec_output_dir: <path|null>
 triage_output_dir: <path|null>  # optional directory for /triage reports
+dispatch:                       # implementation children proposed by /next
+  implementation_engine: claude # claude | codex | antigravity
+  implementation_model: null    # selected host's frontier model
+  implementation_effort: high
 pr_labels:                      # pr-label-sweep only
   rules: []                     # each: label + any of linear_project, linear_label,
                                 # paths (fnmatch), text (regex); a rule fires on ANY match
 ```
+
+**Implementation dispatch.** For `/next`, `--executor`, `--model` and `--effort`
+each override their matching `dispatch` key. Missing or null settings use the
+defaults above. A change of executor preserves explicit model and effort pins.
+See the [dispatch contract](tools/linear/next/references/dispatch.md) for
+host verification, unsupported requests and the separate launch authorization.
 
 **Triage output.** If `triage_output_dir` is missing or null, `/triage` writes to
 `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/` using the configured

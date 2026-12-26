@@ -61,6 +61,7 @@ Optional settings can have documented defaults.
 | `role_appendix_dir` | roles answer with your traps, factories, and component inventory instead of asking for them. |
 | `spec_output_dir` | `/spec` writes where you want instead of asking. |
 | `triage_output_dir` | Optional. Omit or set to null to save proposals under `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`. Set a repo-relative path such as `docs/triage` to keep reports in the project. |
+| `dispatch` | `/next` proposes fresh children with the configured [implementation executor, model and effort](../tools/linear/next/references/dispatch.md). Override each independently with invocation flags. |
 | `pr_labels.rules` | `/pr-label-sweep` proposes labels from existing repository labels. Apply is explicit. |
 
 Read the table as a sequence: `gates` first (they cost one line each and unlock
