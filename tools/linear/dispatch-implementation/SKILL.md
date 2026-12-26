@@ -1,6 +1,6 @@
 ---
 name: dispatch-implementation
-version: 0.7.0
+version: 0.8.0
 description: Start one approved Linear issue in an isolated branch and worktree, update its tracker status only after that evidence exists, and route a plan-only executor before implementation. Use when asked to "start this ticket", "tackle ISSUE-123", "dispatch this issue", or "/dispatch-implementation ISSUE-123". Not for choosing the next issue or certifying completion. (kstack)
 ---
 
@@ -12,7 +12,7 @@ An existing, approved Linear issue is ready to be picked up by Claude or Codex.
 Invoke as:
 
 ```text
-/dispatch-implementation <ISSUE-ID> [--executor claude|codex] [--model <name>] [--effort <level>] [--from-next <parent-session-id>] [--plan-only] [--accept-graph-update <PR#>]... [--local-graph]
+/dispatch-implementation <ISSUE-ID> [--executor claude|codex] [--model <name>] [--effort <level>] [--from-next <parent-session-id>] [--plan-only]
 ```
 
 The exact issue identifier is required. Invoking this skill is explicit authorization
@@ -23,16 +23,6 @@ scope, or create another issue.
 Not for deciding what to work on next (`next`), admitting a new feature (`spec` and
 `linear-feature-intake`), repairing historical tracker drift (`linear-steward`), or
 starting work that has no approved issue.
-
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
 
 ## Configuration and required access
 
@@ -49,7 +39,8 @@ does not waive this contract when the kickoff identifies a `/next` handoff.
 Ordinary invocations without that origin retain their existing executor policy.
 
 Read `.agents/stack.yml` from the consuming repository, then read the file named by
-`workspace_contract` in full.
+`workspace_contract` in full. Verify scope against `scope_doc` when configured
+and the recorded owner decisions for the issue.
 
 - Missing, null, or unreadable `workspace_contract` → **refuse**, naming the key.
 - The contract must unambiguously identify the unstarted status for approved active
@@ -65,40 +56,25 @@ and read-back remain mandatory; a second approval prompt for that one row is not
 
 ## 1. Resolve the issue and prove it is startable
 
-Read `tools/linear/next/references/selection.md` from the physical stack root.
-Assess the named issue with the same plan/build checks as next and wave and run
-the shared helper on that single-candidate snapshot (`requested: 1`, no pairs).
-Do not reinterpret stage eligibility merely because dispatch names one issue.
-Plan eligibility permits only planning; build still needs an approved exact plan,
-fresh build eligibility and existing lifecycle guards. Resume verified active
-work instead of treating its ownership exclusion as a fresh-start failure.
-Reconcile newer named scope decisions with older exclusions before requesting
-repeat approval. File overlap alone warns; real dependencies and unmerged
-foundations still constrain implementation. Retain assessment and overlap evidence.
+Before any git or tracker write, read
+`tools/linear/next/references/selection.md` from the physical stack root.
 
-
-Before any git or tracker write, follow the canonical
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Verify this issue and its relevant dependency closure on fresh main,
-including resumed work and --plan-only. Unrelated missing tickets are coverage
-warnings, not a dispatch refusal. A selected unmapped maintenance repair may use
-the bounded local audit before any workspace/status write; retain its main SHA,
-full live evidence and exact delta. UNKNOWN selected evidence or semantic changes
-require reviewed publication. Accept repeatable --accept-graph-update only for
-verified reviewed PRs under that contract. Carry audit paths/digests and explicit
-flags to later build/land; each transition rechecks fresh evidence. A prior plan
-or wave approval supplies no bypass or new scope authorization.
-
-Then:
-
-1. Fetch the exact issue with relations and its project/milestone fields.
+1. Fetch the exact Linear issue with full acceptance, all relation pages, parent,
+   children and project/milestone fields. Match the work to its ratified scope.
+   Resolve newer owner decisions against older exclusions.
 2. List the team's issue statuses and resolve their ids. Judge lifecycle by status
    type plus the workspace contract's meaning, never by a remembered name.
 3. Inspect `git worktree list --porcelain`, local branches, and any visible open PRs
    for the issue identifier or its tracker-provided branch name.
-4. Check every blocking relation. A blocker is resolved only when the workspace
-   contract's completion evidence is present; status text alone is insufficient when
-   the contract says otherwise.
+4. Verify native Linear blockers, including those outside the project, and
+   current repo blockers. Require the workspace contract's completion evidence.
+   Check file overlaps with live work and reachability of required foundations
+   on the default branch. Shared paths warn. Real dependencies constrain work.
+5. Run the shared selector on that issue (`requested: 1`, no pairs). Preserve
+   the assessment and exact overlapping paths. If a current workspace owns
+   the issue, verify its identity and resume only that workspace. For a new
+   start, require plan eligibility. Never start with unresolved native blockers,
+   unknown ownership or unauthorized scope.
 
 Then classify exactly one path:
 
@@ -161,15 +137,11 @@ write landed; it is not a global guarantee about other sessions.
 
 ## 4. Route plan-only, then stop for approval
 
-**Graph node / `--plan-only` mode (prompt-level):** run §1–3 unchanged,
-including the isolated workspace and status ledger/write/read-back. In §4,
-write the acceptance-cited plan in the current agent and return it; launch no
-separate executor and grant no implementation permission. For `/wave`, use
-PLAN from `tools/linear/wave/references/records.md`; refusals return STOPPED with
-stop_reason and evidence rather than waiting. `/wave build --approve` supplies
-the human approval for that exact wave/plan, resumes the same dispatch worktree
-with the returned plan context, and records the approval ids in WAVE_REPORT.
-All Refusals still apply. Ordinary invocation follows the executor route below.
+**`--plan-only` (prompt-level)** runs §1–3 unchanged, including the isolated
+workspace and status ledger/write/read-back. Write the acceptance-cited plan
+in the current session and stop. Launch no separate executor, implement
+nothing and open no PR. A later implementation requires fresh checks and
+approval of that exact plan.
 
 **`/next` child (`--from-next`):** plan in this already verified ticket session
 with the same plan-only boundary; launch no additional executor. Return the plan
@@ -178,13 +150,14 @@ The `--plan-only` current-agent path above also means this child, not its parent
 Reuse verified approval for an unchanged exact plan instead of asking again;
 changed scope, plan or evidence requires the existing approval checks anew.
 
-For a verified implementation child of an automatically orchestrated `/next`
-batch, send the plan to the original parent. Its recorded approval of the
-exact plan digest for this issue, session, worktree, base and evidence satisfies
-this step. Verify the journal and parent message, recheck build eligibility,
-then resume here without a user prompt. Report revisions, blockers, PR binding
-and loop checkpoints to that parent. Never approve your own plan. This exception
-cannot authorize `--plan-only`, wave builds, scope changes or child merges.
+For a verified implementation child in an explicitly authorized 2–3 ticket
+`/orchestrate` batch, send the plan to the original `/next` parent. Its recorded
+approval of the exact plan digest for this issue, session, worktree, base and
+evidence satisfies this step. Verify the journal and parent message and recheck
+build eligibility before resuming without a user prompt. Report revisions,
+blockers, PR binding and loop checkpoints to that parent. Never approve your
+own plan. This exception cannot promote a planning-only child to implementation,
+expand scope or authorize child merges.
 
 For ordinary non-`/next` invocations only, select the executor, model and effort
 from explicit flags when supplied; set and read back the actual settings before
@@ -202,8 +175,8 @@ The plan must cite the issue's acceptance criteria and name the files, tests, an
 risks it expects to touch. It may refine the technical approach; it may not reopen
 the product verdict or rewrite acceptance criteria.
 
-Follow the physical stack root's `ORCHESTRATION.md` section **Frontend review
-evidence**. For frontend or mixed work, carry the ticket's review eval, chosen
+Follow the [frontend review contract](../../../docs/frontend-review-evidence.md).
+For frontend or mixed work, carry the ticket's review eval, chosen
 localhost/screenshots mode(s), setup/navigation, representative states, pass
 condition and evidence destination into the plan. Resolve missing contract details
 before calling it complete; report gaps without silently rewriting acceptance.
@@ -211,9 +184,10 @@ Planning names future evidence; it does not require screenshots before work star
 
 Return the plan. Unless verified approval for the unchanged exact plan already
 exists, wait for the applicable approver above (user by default). Resume the
-same scoped executor with write access
-only with that approval. Do not create a replacement session whose context
-can drift from the approved plan.
+same scoped executor with write access only after rechecking scope, native
+blockers, file scope and foundations against the approved plan. Verify that
+the workspace still belongs to this issue. Do not create a replacement session
+whose context can drift from the approved plan.
 
 ## 5. Lifecycle after the start
 

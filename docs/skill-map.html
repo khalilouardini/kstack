@@ -145,7 +145,6 @@ h1 {
 .chip.roles[aria-pressed="true"]  { color: var(--t-roles);  background: var(--t-roles-bg); }
 .chip.gh[aria-pressed="true"]     { color: var(--t-gh);     background: var(--t-gh-bg); }
 .chip.linear[aria-pressed="true"] { color: var(--t-linear); background: var(--t-linear-bg); }
-.chip.external[aria-pressed="true"] { color: var(--signal); background: var(--signal-soft); }
 
 /* ---------- phases ---------- */
 .phase { margin-top: 2.75rem; }
@@ -172,7 +171,6 @@ h1 {
 .card.roles  { --tier-c: var(--t-roles); }
 .card.gh     { --tier-c: var(--t-gh); }
 .card.linear { --tier-c: var(--t-linear); }
-.card.external { --tier-c: var(--signal); }
 .card[hidden] { display: none; }
 
 .card-top { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -222,7 +220,6 @@ h1 {
 .pill.roles  { color: var(--t-roles);  border-color: var(--t-roles);  background: var(--t-roles-bg); }
 .pill.gh     { color: var(--t-gh);     border-color: var(--t-gh);     background: var(--t-gh-bg); }
 .pill.linear { color: var(--t-linear); border-color: var(--t-linear); background: var(--t-linear-bg); }
-.pill.external { color: var(--signal); border-color: var(--signal); background: var(--signal-soft); }
 
 /* ---------- tables ---------- */
 .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel); }
@@ -263,7 +260,7 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
 <div class="wrap">
 
 <header class="mast">
-  <div class="eyebrow">kstack · v0.4.0 · <span id="catalog-count"></span></div>
+  <div class="eyebrow">kstack · v0.5.0 · <span id="catalog-count"></span></div>
   <h1>What do I run, and what does it need?</h1>
   <p class="dek">One agent harness across every project. Skills are grouped by <strong>when</strong> in the work you reach for them, and colored by <strong>what they depend on</strong> — because that is what decides whether a skill works in a fresh repo or needs a key in <code>.agents/stack.yml</code> first.</p>
 </header>
@@ -279,7 +276,6 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
   <button class="chip roles"  data-tier="roles"  aria-pressed="true">roles · scope doc</button>
   <button class="chip gh"     data-tier="gh"     aria-pressed="true">github · gh cli</button>
   <button class="chip linear" data-tier="linear" aria-pressed="true">linear · workspace</button>
-  <button class="chip external" data-tier="external" aria-pressed="true">external · node + network</button>
 </div>
 
 <div id="phases"></div>
@@ -295,7 +291,7 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
 
 <section class="section">
   <h2>The configuration ladder</h2>
-  <p class="sub">These are configuration entry points, not complete prerequisite lists. Gates and write identities refuse when absent; review-model and wave limits have announced defaults. Triage reports missing interpretation inputs as UNKNOWN. See the <a href="../project-template/ONBOARDING.md">onboarding guide</a> for setup.</p>
+  <p class="sub">These are configuration entry points, not complete prerequisite lists. Gates and write identities refuse when absent. The loop announces its reviewer model and round limit. Triage reports missing interpretation inputs as UNKNOWN. See the <a href="../project-template/ONBOARDING.md">onboarding guide</a> for setup.</p>
   <div class="ladder" id="ladder"></div>
 </section>
 
@@ -330,7 +326,6 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
         <tr><th scope="row">Open work, backward</th><td>what about everything unfinished?</td><td><code>/triage</code> — scores it, executes nothing</td></tr>
         <tr><th scope="row">A decision already made</th><td>file it</td><td><code>/linear-feature-intake</code> — executes a verdict, never forms one</td></tr>
         <tr><th scope="row">A whole roadmap</th><td>create an entire roadmap in Linear</td><td><code>/linear-roadmap-create</code> — evals on every ticket, aligned scope/ADRs and verified writes; no execution permission</td></tr>
-        <tr><th scope="row">Project dependencies</th><td>map these tickets</td><td><code>/linear-roadmap</code> — typed roadmap and scope contract; no execution permission</td></tr>
       </tbody>
     </table>
   </div>
@@ -340,7 +335,7 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
   <h2>What the stack refuses to do</h2>
   <p class="sub">The refusals are the point. This harness was extracted from a repo that once carried 27 open PRs, 80 unmerged branches and 55 worktrees — every one of which started as a good idea. The missing constraint was never idea generation.</p>
   <div class="refuse">
-    <div class="refuse-item"><strong>Selection stays read-only</strong><span>After dispatch the parent runs /orchestrate for the launched batch.</span></div>
+    <div class="refuse-item"><strong>Selection stays read-only</strong><span>Only explicit authorization lets the parent merge a selected batch.</span></div>
     <div class="refuse-item"><strong>/land stops at the PR</strong><span>Branch, gates, atomic commits, open the PR. The parent handles authorized batch merges.</span></div>
     <div class="refuse-item"><strong>the scope gate defaults to OUT</strong><span>An idea with no citation in the scope doc is out of scope by default. It must argue its way in.</span></div>
     <div class="refuse-item"><strong>a merged PR is not gate evidence</strong><span>Shared verbatim by the retro and the release audit. Shipping code is not the same as passing a gate.</span></div>
@@ -360,17 +355,16 @@ const SKILLS = [
   { n:"/stack", href:"../router/stack/SKILL.md", t:"core", p:0, e:null, does:"The router. Matches what you said against every skill's trigger phrases and names one. Never does the work itself.", says:["which skill fits this?","/stack"] },
 
   { n:"/spec", href:"../roles/spec/SKILL.md", t:"roles", p:1, e:"prompt", does:"The product gate. The scope role runs first and alone; only an in-scope verdict fans out to tech-lead and designer, then qa. A rejection costs one agent instead of four.", says:["should we build X?","spec this out","is this worth building"] },
-  { n:"/next", href:"../tools/linear/next/SKILL.md", t:"linear", p:1, e:"ro", does:"Recommends one scoped issue by default, or a bounded independent batch with repeated project filters. Checks candidate eligibility and dependency evidence; project-wide coverage warnings stay separate.", says:["what's next?","what should I work on"] },
-  { n:"/triage", href:"../roles/triage/SKILL.md", t:"roles", p:1, e:"ro", does:"Reports PR intent, scope, merge/CI and review/thread evidence. Optional project/label filters; branches and worktrees on request. Proposal only.", says:["triage the backlog","which branches can we delete"] },
+  { n:"/next", href:"../tools/linear/next/SKILL.md", t:"linear", p:1, e:"ro", does:"Recommends one scoped issue by default, or a bounded independent batch with repeated project filters. Reads Linear directly and checks scope, native blockers, active work and file overlaps.", says:["what's next?","what should I work on"] },
+  { n:"/triage", href:"../roles/triage/SKILL.md", t:"roles", p:1, e:"ro", does:"Reports PR intent, scope, merge/CI and review/thread evidence. Filter by project or label. Proposals stay in local state by default.", says:["triage the backlog","which branches can we delete"] },
   { n:"product-manager", href:"../roles/product-manager.md", t:"roles", p:1, e:"tool", does:"One verdict, citing the exact line of the scope doc that justifies it. Defaults to OUT. Refuses to write specs, estimate, or soften a rejection.", says:["is this in scope?"] },
   { n:"tech-lead", href:"../roles/tech-lead.md", t:"roles", p:1, e:"prompt", does:"Reuse-vs-build delta naming real files and symbols, the seam it touches, collisions with open PRs, an estimate in half-days. Refuses to estimate what it cannot name.", says:["how long would this take?","does this already exist?"] },
   { n:"designer", href:"../roles/designer.md", t:"roles", p:1, e:"tool", does:"Which existing components render this, what data shape they need, what states it has. Refuses to invent a component when one exists; a spec conflict stops the run.", says:["which component renders this?"] },
   { n:"qa", href:"../roles/qa.md", t:"roles", p:1, e:"tool", does:"Acceptance criteria that are runnable checks, plus the false-positive definition that stops a demo being mistaken for evidence.", says:["what would prove this works?"] },
-  { n:"/linear-roadmap", href:"../tools/linear/linear-roadmap/SKILL.md", t:"linear", p:1, e:"prompt", does:"Maps existing tickets or drafts a proposed project graph. Writes local typed JSON and Mermaid; a bundled validator checks event dependencies. No tracker writes or session launch.", says:["map this Linear project","prepare an orchestration roadmap"] },
-  { n:"/linear-roadmap-create", href:"../tools/linear/linear-roadmap-create/SKILL.md", t:"linear", p:1, e:"prompt", does:"Creates or reuses a complete roadmap in Linear aligned with MVP scope and ADRs: projects, milestones, parent/child issues, dependencies and a roadmap document. Every ticket, unit and release gate needs an eval contract, preferring measurable checks. Frontend tickets plan a localhost demo and/or screenshots carried through mapping, implementation and PR review. Duplicate search, verified read-back and a ledger support resumption. --dry-run makes no Linear writes; creation grants no execution permission.", says:["create an entire roadmap in Linear","build a new Linear roadmap"] },
+  { n:"/linear-roadmap-create", href:"../tools/linear/linear-roadmap-create/SKILL.md", t:"linear", p:1, e:"prompt", does:"Creates or reuses a complete roadmap in Linear aligned with MVP scope and ADRs: projects, milestones, parent/child issues, dependencies and a roadmap document. Every ticket, unit and release gate needs an eval contract, preferring measurable checks. Frontend tickets plan a localhost demo and/or screenshots carried through implementation and PR review. Duplicate search, verified read-back and a ledger support resumption. --dry-run makes no Linear writes; creation grants no execution permission.", says:["create an entire roadmap in Linear","build a new Linear roadmap"] },
   { n:"/linear-feature-intake", href:"../tools/linear/linear-feature-intake/SKILL.md", t:"linear", p:1, e:null, does:"Turns a scope verdict into the right tracker records and nothing else. Searches for duplicates first; performs no scope assessment of its own.", says:["file this","turn this into tickets"] },
 
-  { n:"/orchestrate", href:"../tools/linear/orchestrate/SKILL.md", t:"linear", p:2, e:"prompt", does:"Approves plans, arbitrates review rounds, releases final CI and merges only the launched /next batch in triage order.", says:["orchestrate this batch","resume the launched batch"] },
+  { n:"/orchestrate", href:"../tools/linear/orchestrate/SKILL.md", t:"linear", p:2, e:"prompt", does:"The Claude Desktop parent checks plans, arbitrates non-blocking findings after round two and verifies merges in triage order for an explicitly authorized batch of 2–3 /next tickets.", says:["orchestrate this batch","resume the launched batch"] },
   { n:"/dispatch-implementation", href:"../tools/linear/dispatch-implementation/SKILL.md", t:"linear", p:2, e:"prompt", does:"Starts one approved issue in one isolated branch and worktree. Only after that evidence exists, automatically moves the Linear issue to the contract's started status and reads it back before launching a plan-only executor.", says:["start this ticket","tackle ISSUE-123","dispatch this issue"] },
   { n:"/investigate", href:"../core/investigate/SKILL.md", t:"core", p:2, e:"prompt", does:"Root-cause debugging under one rule: no fix before the cause is found. Three failed attempts stops the run. Every fix ships a test that failed before and passes after.", says:["why is this broken?","it worked yesterday","wtf"] },
   { n:"/careful", href:"../core/careful/SKILL.md", t:"core", p:2, e:"hook", does:"Pre-checks every shell command. Recursive deletes rooted at / or $HOME and force-pushes to the default branch are denied outright; the rest of the destructive set asks first.", says:["be careful","we're touching prod"] },
@@ -380,23 +374,19 @@ const SKILLS = [
 
   { n:"/review-claude-pr", href:"../tools/github/review-claude-pr/SKILL.md", t:"gh", p:3, e:null, does:"The reviewer half: a defect-first pass posted as a P0–P3 comment review and marked with the reviewed head SHA.", says:["review PR #N","give me a defect review"] },
   { n:"/review-comments", href:"../tools/github/review-comments/SKILL.md", t:"gh", p:3, e:null, does:"The implementer half: finds genuinely unanswered threads across all three feedback surfaces, fixes the code, replies as the implementation agent, and posts the summary comment last.", says:["answer the review comments","address the feedback"] },
-  { n:"/pr-loop", href:"../tools/github/pr-loop/SKILL.md", t:"gh", p:3, e:null, does:"Coordinates reviewer and implementer with bounded rounds. CLEAN requires configured CI checks at the reviewed head; a repository without CI explicitly selects none. Merge requires human authorization.", says:["drive the review until it's clean"] },
+  { n:"/pr-loop", href:"../tools/github/pr-loop/SKILL.md", t:"gh", p:3, e:null, does:"Runs independent Codex ↔ Claude reviews with a two-round default. Use --max-rounds N to override. CLEAN requires configured CI checks at the reviewed head; a repository without CI explicitly selects none. Merge requires human authorization.", says:["drive the review until it's clean"] },
 
   { n:"/land", href:"../core/land/SKILL.md", t:"core", p:4, e:null, does:"Dedicated branch, gates green, atomic commits, PR opened — with the concurrent-session guards: re-verify the branch and the staged set before every commit. Stops at the PR.", says:["land this","commit and push","open a PR"] },
 
   { n:"/health", href:"../core/health/SKILL.md", t:"core", p:5, e:"ro", does:"Runs the project's own gates, scores them, and reports the trend against the last run. Never edits, never fixes.", says:["how healthy is this codebase?","quality score"] },
   { n:"/delivery-retro", href:"../tools/github/delivery-retro/SKILL.md", t:"gh", p:5, e:"ro", does:"Was this period fruitful versus the previous equal period? Measures outcomes, flow, quality and focus — and refuses commits, lines and PR counts as scores.", says:["was this week fruitful?","what did we ship"] },
   { n:"/weekly-report", href:"../tools/linear/weekly-report/SKILL.md", t:"linear", p:5, e:"ro", does:"Charts GitHub and Linear contributions, with an optional user filter. Shows project and eval progress, roadblocks, and shortfalls against the Notion plan.", says:["weekly delivery report","Friday progress update","how did we do against this week's goals?"] },
-  { n:"/session-titles", href:"../tools/github/session-titles/SKILL.md", t:"gh", p:5, e:null, does:"Previews session titles with issue and PR references. Writes titles only with explicit apply; scheduled application needs an authorized desktop schedule.", says:["what is each session working on?"] },
+  { n:"/session-titles", href:"../tools/github/session-titles/SKILL.md", t:"gh", p:5, e:null, does:"Previews session titles with issue and PR references. Writes titles only with explicit apply.", says:["what is each session working on?"] },
   { n:"/pr-label-sweep", href:"../tools/github/pr-label-sweep/SKILL.md", t:"gh", p:5, e:null, does:"Previews labels from configured tracker, path and title rules. Dry-run by default; explicit apply adds existing labels only, citing the evidence for each. Never removes or creates a label.", says:["label my PRs","sweep PR labels"] },
   { n:"/linear-steward", href:"../tools/linear/linear-steward/SKILL.md", t:"linear", p:5, e:null, does:"Structural health of the tracker: unprojected, stale, GitHub-contradicted, duplicated, superseded, ungateable. Mutates nothing unless explicitly applied.", says:["audit the board","these statuses are wrong"] },
   { n:"/linear-release-audit", href:"../tools/linear/linear-release-audit/SKILL.md", t:"linear", p:5, e:"ro", does:"Audits release gates using tracker and GitHub evidence. Read-only by default; explicit --apply can correct statuses and publish a status update after the required safeguards.", says:["is the release ready?","what's blocking the release"] },
-  { n:"/issue-graph", href:"../tools/linear/issue-graph/SKILL.md", t:"linear", p:5, e:"prompt", does:"Opens an installed local roadmap viewer, checks its freshness, or refreshes one snapshot from indexed JSON and fresh Linear data. Preserves typed conditions and unverified checkpoints, saved views and notes.", says:["launch the issue graph","refresh the issue graph"] },
-  { n:"/wave", href:"../tools/linear/wave/SKILL.md", t:"linear", p:2, e:"prompt", does:"Plans and builds one independent batch with a shared contract, human-approved plans, seam checks and bounded review. Claude Code runs the Workflow graph; Codex performs selection only.", says:["run one wave","plan a Linear batch","build the approved wave"] },
   { n:"/summarize-change", href:"../core/summarize-change/SKILL.md", t:"core", p:2, e:"prompt", does:"Intent paragraph, a few main-change and eval bullets, then a PR-details appendix. --tight keeps the same structure, shorter.", says:["summarize this PR","brief me on this change"] },
   { n:"/update-stack", href:"../core/update-stack/SKILL.md", t:"core", p:5, e:"prompt", does:"Updates the recorded shared checkout from main and reinstalls both hosts; --check audits the existing installation without changes. Dirty canonical checkouts stop the update.", says:["update kstack","reinstall kstack"] },
-  { n:"/sweep-schedules", href:"../tools/github/sweep-schedules/SKILL.md", t:"gh", p:5, e:"prompt", does:"Creates or updates a requested desktop schedule for title and label sweeps, every three hours by default. Reuses matching schedules; installation alone activates nothing.", says:["automate the sweeps","schedule title and label sweeps"] },
-  { n:"/follow-builders", href:"../tools/external/follow-builders/SKILL.md", t:"external", p:5, e:null, does:"Vendored AI-builder digest workflow. Needs Node, network and its documented setup. Delivery channels are chosen explicitly; read its own contract for current feed and delivery instructions.", says:["what are the AI builders saying","my AI digest"] },
 ];
 
 const PHASES = [
@@ -408,7 +398,7 @@ const PHASES = [
   { name:"Operate",  when:"after it ships" },
 ];
 
-const TIER_LABEL = { core:"core", roles:"roles", gh:"github", linear:"linear", external:"external" };
+const TIER_LABEL = { core:"core", roles:"roles", gh:"github", linear:"linear" };
 const E_LABEL = { hook:"hook", tool:"tool-list", prompt:"prompt", ro:"read-only" };
 
 const skillCount = SKILLS.filter(s => s.n.startsWith("/")).length;
@@ -448,12 +438,10 @@ const LADDER = [
   { k:"scope_doc", d:"what's in and out right now", v:[["roles","/spec"],["roles","/triage"],["roles","product-manager"],["roles","tech-lead"],["roles","designer"],["roles","qa"]] },
   { k:"identities.maintainer · identities.reviewer · identities.implementer", d:"who governs, reviews, and implements", v:[["gh","/review-claude-pr"],["gh","/review-comments"],["gh","/pr-loop"]] },
   { k:"ci.checks · review_engines · review models", d:"CI selection and reviewer routing", v:[["gh","/pr-loop"]] },
-  { k:"wave settings", d:"selection, execution, review, test and contract limits", v:[["linear","/wave"]] },
-  { k:"pr_labels.rules · desktop tools", d:"label evidence and requested scheduling", v:[["gh","/pr-label-sweep"],["gh","/sweep-schedules"]] },
-  { k:"issue_graph.config", d:"installed viewer; refresh also needs indexed roadmap and Linear", v:[["linear","/issue-graph"]] },
-  { k:"Node + network", d:"vendored digest setup", v:[["external","/follow-builders"]] },
+  { k:"triage_output_dir", d:"optional report directory, defaults to per-project state", v:[["roles","/triage"]] },
+  { k:"pr_labels.rules", d:"label rules for open PRs", v:[["gh","/pr-label-sweep"]] },
   { k:"issue_prefix", d:"your tracker's key format", v:[["gh","/session-titles"],["gh","/pr-label-sweep"]] },
-  { k:"workspace_contract", d:"your tracker's own rules; enables the retro's optional tracker leg", v:[["gh","/delivery-retro"],["linear","/next"],["linear","/orchestrate"],["linear","/linear-roadmap"],["linear","/linear-roadmap-create"],["linear","/dispatch-implementation"],["linear","/linear-steward"],["linear","/linear-feature-intake"],["linear","/linear-release-audit"]] },
+  { k:"workspace_contract", d:"your tracker's own rules; enables the retro's optional tracker leg", v:[["gh","/delivery-retro"],["linear","/next"],["linear","/orchestrate"],["linear","/linear-roadmap-create"],["linear","/dispatch-implementation"],["linear","/linear-steward"],["linear","/linear-feature-intake"],["linear","/linear-release-audit"]] },
 ];
 document.getElementById("ladder").innerHTML = LADDER.map(r => `
   <div class="rung">

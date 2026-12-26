@@ -1,6 +1,6 @@
 ---
 name: linear-roadmap-create
-version: 0.2.0
+version: 0.3.0
 description: Create complete Linear roadmaps with measurable evals on every ticket and aligned MVP scope and architecture decisions. Use when asked to "create a roadmap in Linear", "build a new Linear roadmap", or "/linear-roadmap-create BRIEF [--dry-run]". Searches existing work, verifies writes and resumes partial runs. Does not authorize implementation or release. (kstack)
 ---
 
@@ -23,8 +23,7 @@ workspace contract cover the concrete plan. Resolve material scope/authority
 questions after preparing the reviewable result. This task does not authorize
 implementation, deployments, paid eval runs or release signoff.
 
-For an existing ticket graph, use `/linear-roadmap`; for one feature's verdict
-and tickets, use `/linear-feature-intake`. The mapper remains tracker-read-only.
+For one feature's verdict and tickets, use `/linear-feature-intake`.
 Do not invoke intake once per ticket or recurse between these skills.
 
 ## Read the authorities and prior work
@@ -121,9 +120,8 @@ duplicate-aware creation, read-back and recovery. In `--dry-run`, stop before
 those writes and return the complete proposal and doc diffs. Never imply that a
 local plan or a successful checker run created Linear records.
 
-After persistence, offer `/linear-roadmap <project>` to map the verified canonical
-IDs. Its graph publication and execution rules remain separate. Do not start
-sessions, move new work into started/completed states or mark release gates passed.
+After persistence, stop. Do not start sessions, move new work into started or
+completed states, or mark release gates passed.
 
 ## Output
 

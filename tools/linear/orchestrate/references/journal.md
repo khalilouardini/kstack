@@ -8,10 +8,11 @@ to recover the current actions. Append one event by adding a JSON file argument
 or `-` for stdin. Writes lock and atomically replace the journal. A nonzero
 exit leaves the last accepted state in place. Re-read before any retry.
 
-The parent supplies verified facts. Match `selected` to the launch set of
-implementation issue IDs, including children with no PR yet. Keep PLAN_ONLY
-results separately. Persist the original launch receipt, model, effort, context,
-workspace, graph flags, pins and project/team verification alongside it.
+The parent supplies verified facts. Match `selected` to the explicitly
+authorized 2–3 implementation issue IDs, including children with no PR yet.
+Keep planning work and follow-ups outside the roster. Save authorization,
+launch receipts, model, effort, context, workspace and verified team/project
+alongside the journal.
 
 ```json
 {"event":"start","parent":"session-A","repo":"owner/repo","selected":["APP-1","APP-2"],"tracks":[{"issue":"APP-1","child":"session-B","project":"project-id"},{"issue":"APP-2","child":"session-C","project":"project-id"}]}
@@ -23,12 +24,11 @@ actual decision, run or receipt. Read the underlying evidence before acting.
 
 | Event | Additional fields | When |
 |---|---|---|
-| `fix` | `after` (source issue), `project`, `evidence` | Register a new dependent repair and its own verified planning child before releasing the source. |
-| `plan` | `digest`, `evidence` | SHA-256 of exact plan, base SHA, acceptance and evidence pins in a saved file, plus approval record. A repair waits for its source merge before build approval. |
+| `plan` | `digest`, `evidence` | SHA-256 of a saved file with exact plan, base SHA, acceptance and prerequisites, plus approval record. |
 | `bind` | `pr` (integer), `branch`, `head` | Bind verified issue PR and each new reconciled head. Preserve the same PR and branch. |
-| `review` | `pr`, `head`, `review` | Embed the intact verified `run-review` JSON. A reused review does not increment counts. |
+| `review` | `pr`, `head`, `review` | Embed the intact verified `run-review` JSON. Count each reviewed head once. At Round 2 or later, P2/P3-only reviews go straight to `ARBITRATE`. |
 | `arbitrate` | `pr`, `head`, `review_id`, `evidence` | Document an early P2 disagreement or reworded repeat for immediate inspection. P0/P1 cannot enter this path. |
-| `release` | `pr`, `head`, `review_id`, `base`, `evidence`, `dispositions` | Authorize final CI after arbitration and triage. In finding order give one object per finding with `result` (disproved, backlog or dependent_fix), `evidence` and, for dependent_fix, the new `issue`. No findings uses an empty list. |
+| `release` | `pr`, `head`, `review_id`, `base`, `evidence`, `dispositions` | Authorize final CI after arbitration and triage. In finding order give one object per finding with `result` (`disproved`, `backlog` or P3-only `noted`) and `evidence` (verified Linear issue link for backlog). No findings uses an empty list. |
 | `repair` | `pr`, `head`, `review_id`, `evidence` | Revoke a release before reholding for a repair or rebase. Requires a new head. |
 | `green` | `pr`, `head`, `review_id`, `base`, `evidence` | Save both released-run and ordinary gate results, or explicit verified no-CI evidence. |
 | `merged` | `pr`, `head`, `review_id`, `base`, `merge`, `evidence` | Save the verified merge commit and default-branch reachability. |

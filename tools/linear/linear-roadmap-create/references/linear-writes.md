@@ -49,8 +49,6 @@ text, labels, owners, states and relationships.
    Preserve each frontend ticket's review eval, demo/screenshot modes and evidence
    destination in both its body and the roadmap coverage matrix; verify those
    fields on read-back alongside the other evals.
-   Publishing a new project roadmap does not publish or replace the stack's shared
-   central lifecycle document; that remains its maintainer's separate action.
 
 After each write, read the record back and compare critical fields: workspace/team,
 parent/project/milestone, body and evals, state, intended labels and relations.
@@ -72,8 +70,7 @@ milestones agree, dependencies and gate populations match, every authored ticket
 retains its evals, and scope/ADR adoption status is accurate. Include relevant
 reused tickets in the eval coverage denominator; prepare the authorized eval
 amendment if they lack one. Flag unrelated pre-existing membership separately.
-Report gaps as PARTIAL, not CREATED. Rebuilding a local orchestration graph,
-Git publication and execution admission remain separate `/linear-roadmap` work.
+Report gaps as PARTIAL and list the outstanding records.
 
 Compare structured dates/states and gate memberships with each current overview,
 ticket and published roadmap summary; reconcile contradictions within the requested

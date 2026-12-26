@@ -1,6 +1,6 @@
 ---
 name: linear-steward
-version: 0.2.0
+version: 0.2.1
 description: Audit and repair the structural health of a Linear workspace against its workspace contract — issues with no project, stale statuses, statuses contradicted by GitHub, duplicates, superseded work, and issues too vague to gate. Produces an evidence ledger and mutates nothing unless explicitly invoked with apply. Use when asked to "clean up Linear", "is the board accurate?", "reconcile Linear with GitHub", or "/linear-steward audit|apply|reconcile-finished [team|project]". (kstack)
 ---
 
@@ -63,7 +63,7 @@ backticks it means *the contract's status of that type* — substitute the name 
 contract actually uses.
 
 For frontend work, also read the physical stack root's
-[Frontend review evidence](../../../ORCHESTRATION.md#frontend-review-evidence)
+[Frontend review evidence](../../../docs/frontend-review-evidence.md)
 contract. Apply that evidence requirement to completion proposals in every mode;
 a merged PR alone does not establish that the frontend outcome is complete.
 

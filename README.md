@@ -2,11 +2,8 @@
 
 # kstack
 
-A personal agent harness that travels across projects. Thirty-one installable skills and four
-role contracts, each defined once, pointed at by every host and every repo that
-uses them.
-
-Install once per machine, configure each consuming project, then use
+A shared harness for Claude Desktop and Codex with 26 installable skills and
+four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
 the [interactive map](docs/skill-map.html) adds search and tier filters.
@@ -44,7 +41,7 @@ Two things stay separate on purpose.
 for anything project-specific — which document defines scope, which command is
 the lint gate, which GitHub account posts review replies. A skill never
 hardcodes a project. Required gates and identities refuse when missing;
-documented review-model and wave limits use announced defaults. Read-only
+the review loop announces its model and round limit. Read-only
 triage reports missing interpretation inputs as UNKNOWN. See
 [the missing-key policy](CONVENTIONS.md#2-per-project-configuration--agentsstackyml).
 
@@ -60,8 +57,6 @@ Skills are grouped by where they sit in the work, and a skill lives in the least
 capable tier that can run it. `core/` needs nothing but git and the filesystem;
 `roles/` needs a scope document; `tools/github/` needs `gh`; `tools/linear/`
 needs a Linear workspace.
-The local `/issue-graph open` and `status` operations are an exception: they
-inspect an installed viewer without reading Linear.
 
 ### Decide — before code exists
 
@@ -69,10 +64,9 @@ inspect an installed viewer without reading Linear.
 |---|---|---|
 | [`/spec`](roles/spec/SKILL.md) | Product gate: the scope role runs first and alone; only an in-scope verdict fans out to tech-lead + designer, then qa | Spending four agents on an idea that fails the first gate |
 | [`/triage`](roles/triage/SKILL.md) | PR intent, merge/CI and review/thread evidence against scope; optional project/label filters; branches/worktrees on request | Reviewing, posting, merging, closing or tracker writes |
-| [`/next`](tools/linear/next/SKILL.md) | Recommends one scoped issue or a configurable parallel batch with separate planning capacity | Inventing a ticket; any write |
+| [`/next`](tools/linear/next/SKILL.md) | Reads Linear directly and checks scope, native blockers, active work and file overlaps | Inventing a ticket; any write |
 | [`/linear-feature-intake`](tools/linear/linear-feature-intake/SKILL.md) | Turns a scope verdict into the right tracker records | Forming a verdict of its own |
 | [`/linear-roadmap-create`](tools/linear/linear-roadmap-create/SKILL.md) | Creates complete Linear roadmaps with evals for every ticket, aligned MVP scope/ADRs, duplicate search and verified writes | Inventing scope approval, starting implementation or Linear writes with `--dry-run` |
-| [`/linear-roadmap`](tools/linear/linear-roadmap/SKILL.md) | Creates or updates the product scope contract; maps work, validates JSON and generates Mermaid | Creating tickets, granting scope or launching sessions |
 
 `/triage` defaults to PRs only. Use
 `/triage prs --project "Release Amber" --project "<project-ID>" --label release`
@@ -80,7 +74,9 @@ for a verified Linear project union intersected with the GitHub label. Without
 `--project`, it needs GitHub only; unavailable requested project mapping fails
 closed. It writes a collision-safe proposal with an overview, per-PR intent,
 current-head CI/review evidence, linked unresolved threads and complete merge
-lanes. [Offline fixtures](roles/triage/tests/README.md) check frozen evidence
+lanes. Reports default to `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`.
+Set `triage_output_dir` to a directory such as `docs/triage` to keep them in
+the project. [Offline fixtures](roles/triage/tests/README.md) check frozen evidence
 interpretation; the live procedure and read-only boundary remain prompt-level.
 
 For a whole new tracker roadmap, use
@@ -89,8 +85,8 @@ It creates or reuses projects, milestones, tickets, dependencies and a project
 roadmap document. Every ticket, including documentation, decisions and release
 gates, needs a reproducible eval contract with meaningful pass criteria and
 retained evidence. Frontend tickets also plan a final localhost demo and/or
-screenshots for the reviewer. The [shared frontend evidence contract](ORCHESTRATION.md#frontend-review-evidence)
-preserves that requirement through ticket creation, roadmap mapping, dispatch,
+screenshots for the reviewer. The [shared frontend evidence contract](docs/frontend-review-evidence.md)
+preserves that requirement through ticket creation, dispatch,
 implementation, PR/review handoff and completion audits. The bundled checker
 rejects missing frontend review contracts and incomplete eval fields; semantic
 quality and scope authority remain explicit reviews. The creator reconciles
@@ -98,18 +94,8 @@ necessary MVP scope and ADR changes, checks duplicates and verifies saved record
 `--dry-run` prepares the complete proposal without Linear writes. Creating the
 roadmap grants no implementation or release authorization.
 
-For individual new features, compose `/spec` → `/linear-feature-intake` → `/linear-roadmap`.
-For existing approved tickets, start with `/linear-roadmap`. A simple prompt can
-produce a draft graph and scope contract; scope approval and ticket creation remain separate steps.
-Every roadmap run checks the product scope contract, updating it or creating one
-when needed. The contract explains the project’s purpose, boundaries, release
-gates and impact on the whole product; its title and filename are flexible.
-The shared lifecycle lives once at the stack root, with a versioned schema and
-one indexed manifest containing each repo's projects/subunits. Indexed validation
-checks supported schemas and source cleanliness; the pin records adoption provenance; `/next` gives plan-only work a planning kickoff and excludes
-it from wave batches. The human publishes the shared central Linear lifecycle
-manually under workspace rules; the creator can publish a separate project
-roadmap document. Preparing a roadmap grants no execution permission.
+For an individual feature, use `/spec` → `/linear-feature-intake`. For
+existing approved issues, start with `/next`.
 
 The four **role contracts** are dispatched as subagents, not invoked as slash
 commands: [`product-manager`](roles/product-manager.md) (one verdict, cited,
@@ -122,8 +108,7 @@ half-day estimate, refuses to estimate what it cannot name),
 
 | Skill | Does | Enforcement |
 |---|---|---|
-| [`/wave`](tools/linear/wave/SKILL.md) | One fixed batch; opt-in streaming build/review | prompt-level checkpoints; script checks approval and final heads; cooperative process limits; Codex selection only |
-| [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Starts in the parent after the last authorized `/next` child launches. Reviews plans, resumes fixes, holds CI and merges in project-filtered triage order | Prompt-level, scoped to the dispatched builds and necessary dependent repairs |
+| [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Optionally coordinates 2–3 named `/next` tickets in the Claude Desktop parent through plan checks, review and verified merges in triage order | Prompt-level, requires explicit batch and merge authorization |
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
 | [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code) |
@@ -137,19 +122,23 @@ half-day estimate, refuses to estimate what it cannot name),
 |---|---|
 | [`/review-claude-pr`](tools/github/review-claude-pr/SKILL.md) | Produces the review — P0–P3 findings as a comment review, marked with the head SHA |
 | [`/review-comments`](tools/github/review-comments/SKILL.md) | Answers existing comments — fixes the code, replies as the implementer, summary comment last |
-| [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves unattended, bounded rounds, repeat-finding detector |
+| [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves with a durable finding ledger and a default cap of two rounds |
 
 The implementation session keeps fixes; `/pr-loop` resolves a separate reviewer
 using the opposite engine and verified GitHub identities. The default route is
 Claude implementation with Codex review; Codex implementation can be reviewed
 by Claude. Batch merges use the verified maintainer account. The loop
-requires the configured CI
-checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`
+requires the configured CI checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`
 is an explicit exception for repositories without CI and is stated in the
 report. Its optional `--merge` path requires explicit authorization and its
 additional merge gates. `/land` always stops at the PR.
 
-`/pr-loop <PR#>` uses Fast mode for Codex reviewers. With `ci.defer` configured,
+`/pr-loop <PR#>` announces a two-round default. Use `--max-rounds 3`, for
+example, for high-risk engine changes. Reviewers raise paperwork and tracker
+observations once under Questions. They can block on these issues only for
+a concrete defect in a changed governance script, validator or contract schema.
+
+The loop uses Fast mode for Codex reviewers. With `ci.defer` configured,
 it holds the selected GitHub Actions jobs during review rounds and releases them
 on the final reviewed commit. `CLEAN` requires the release-triggered jobs to
 execute successfully and the ordinary CI and frontend gates to pass. Use
@@ -169,41 +158,25 @@ see [the identity configuration](CONVENTIONS.md#2-per-project-configuration--age
 | [`/delivery-retro`](tools/github/delivery-retro/SKILL.md) | Was this period fruitful vs the previous equal period — refuses activity metrics |
 | [`/weekly-report`](tools/linear/weekly-report/SKILL.md) | Weekly GitHub and Linear contributions with optional `--user` filtering, project and eval progress, and gaps against the Notion plan |
 | [`/session-titles`](tools/github/session-titles/SKILL.md) | Retitles open agent sessions with their issue key and PR |
-| [`/sweep-schedules`](tools/github/sweep-schedules/SKILL.md) | Sets up recurring title and label sweeps; every three hours by default |
 | [`/pr-label-sweep`](tools/github/pr-label-sweep/SKILL.md) | Adds milestone, area and client labels to open PRs from configured rules; add-only |
 | [`/linear-steward`](tools/linear/linear-steward/SKILL.md) | Tracker structural health; mutates only on explicit apply |
 | [`/linear-release-audit`](tools/linear/linear-release-audit/SKILL.md) | Audits a release against its gates; read-only by default, with explicit `--apply` for tracker updates |
-| [`/issue-graph`](tools/linear/issue-graph/SKILL.md) | Opens the local roadmap viewer, checks its snapshot age, or refreshes one view from indexed JSON and fresh Linear data |
-| [`/follow-builders`](tools/external/follow-builders/SKILL.md) | Vendored from [zarazhangrui/follow-builders](https://github.com/zarazhangrui/follow-builders): AI-builders digest, in-chat / Telegram / email. Needs `node`; `npm ci` in its `scripts/` once |
-
-Run `/sweep-schedules` once in the consuming repository to enable both sweeps
-through the desktop scheduler. Use `--hours 4` to change the cadence or
-`--sessions-only` / `--labels-only` to limit scope. Label scheduling requires
-`pr_labels.rules`; title scheduling requires supported desktop session tools.
-Installing or merging the skill does not activate a schedule.
-
-Use `/issue-graph open "Milestone 2.1"` to show an installed viewer, or
-`/issue-graph refresh "Milestone 2.1"` after roadmap changes. The refresh preserves
-typed conditions and unverified checkpoints, removes obsolete cached nodes,
-and keeps saved views and notes. `/linear-roadmap` owns changes to the roadmap
-itself. Viewer bindings are configured per project; see
-[the binding format](tools/linear/issue-graph/references/binding.md). Refreshing
-is explicit; installing the skill does not enable continuous synchronization.
 
 ## Choose a workflow
 
-For a single issue or parallel work, run `/next`. When its selected
-children launch, the same parent automatically runs `/orchestrate`.
-It reviews plans, requires a fresh round for every P0/P1, inspects repeated
-P2/P3 findings, and releases deferred CI on the final integrated head.
-It uses `/triage prs --project` with the selected project IDs before each
-merge. Resume an interrupted parent with `/orchestrate <journal-path>`.
-This needs a live parent with child messaging and the deferred CI protocol
-for repositories with CI.
-For a batch, `/wave plan` prepares plans and `/wave build` requires the recorded
-human approval. Claude Code runs the Workflow graph; Codex runs selection only.
-Legacy execution is the default; streaming build/review is an experimental opt-in
-with separate worker, review, and local-test limits.
+Use `/next` for a recommendation and `/dispatch-implementation` to start a
+ticket. Review the plan before building, then use `/land` to open a PR and
+`/pr-loop` for independent review.
+
+For an explicitly authorized batch of two or three tickets, the Claude Desktop
+parent can run `/orchestrate`. It checks each plan and supervises each child's
+`/land` and `/pr-loop --orchestrated`. After round two it immediately
+arbitrates non-blocking findings and records valid P2s as Linear follow-ups.
+P0/P1 always require a fix and fresh independent review. The parent releases
+deferred CI on the final integrated head and verifies each merge in
+`/triage` order. This requires a live parent that can resume its children and
+the deferred CI protocol for repositories with CI. Resume an interrupted
+batch with `/orchestrate <journal-path>` in the same parent.
 
 ### Select parallel work across projects
 
@@ -218,40 +191,13 @@ nothing during selection. `/triage` uses the project union intersected with the 
 and writes a proposal with PR intent, current-head CI/review evidence, and
 merge lanes. Neither recommendation is merge authorization.
 
-### Prepare orchestration and inspect it
-
-`/linear-roadmap` refreshes the local typed record and Mermaid view by default;
-use `--publish` explicitly to open or update a graph PR. Project-wide
-coverage warnings are separate from candidate eligibility: mapped work can
-proceed despite unrelated missing tickets, while small maintenance repairs
-within approved scope can use the bounded local reconciliation path. Semantic
-changes normally require reviewed publication; an explicitly approved
-`--local-graph` uses a validated local source under the same scope, dependency,
-evidence, and human-decision requirements. Repeat the flag on wave build.
-Read the [shared gate contract](tools/linear/linear-roadmap/references/publication-gate.md)
-for the exact conditions, local-source pins and pending-PR rules.
-
-A local roadmap refresh does not change a running wave's selected work. Fresh
-main and graph changes require revalidation; changed relevant conditions stop
-the affected track, while independently verified siblings can continue. Local
-waves retain shared agreements in the approved plan rather than opening a
-separate contract PR.
-
-The root [orchestration lifecycle](ORCHESTRATION.md) distinguishes existing
-validators and wave execution from the experimental persistent-session
-controller. The [consumer template](project-template/ORCHESTRATION.md) holds
-project-specific conditions. `/issue-graph` displays the indexed roadmap;
-it does not authorize work or change its dependencies.
-
 ## What this stack refuses
 
 Inherited deliberately from the repo it was extracted from, which once carried
 27 open PRs, 80 unmerged branches and 55 worktrees — every one of which started
 as a good idea. The missing constraint was never idea generation.
 
-- **Selection alone authorizes no writes.** Once you dispatch a `/next` build
-  batch, its parent automatically runs `/orchestrate` through verified merges.
-  The parent must remain active and able to resume the same children.
+- **Selection is read-only.** Dispatch alone grants no merge authority.
 - **`/land` stops at the PR.** The batch parent handles authorized merges.
 - **The scope gate defaults to OUT.** An idea with no citation argues its way in.
 - **A merged PR is not gate evidence.** Shared verbatim by the retro and the
@@ -267,7 +213,6 @@ core/               git + filesystem only
 roles/              gate contracts + the spec and triage pipelines
 tools/github/       needs gh
 tools/linear/       needs a Linear workspace
-tools/external/     vendored third-party skills (follow-builders: needs node)
 hosts/HOSTS.md      what differs between Claude Code and Codex
 project-template/   stack.yml + onboarding for a consuming repo
 bin/                install, check-stack

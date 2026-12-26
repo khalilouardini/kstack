@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.15.1
+version: 0.16.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -11,7 +11,7 @@ description: Drive an independent Codex↔Claude review/fix loop on one PR to CL
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N] [--accept-graph-update <PR#>]... [--local-graph]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
@@ -33,54 +33,16 @@ to the parent at step 3 before fixing, stopping on a repeat, or releasing CI.
 The parent's decision for this review and head controls the next action. Yield
 to it on caps, disagreements and gate failures. Do not request a human rerun.
 
-This mode alone can resume a ledger hit with a documented corrective action,
-or run step 3a on explicitly adjudicated nonblocking P2 findings. In the
-latter case report `ACCEPTED_WITH_FOLLOWUPS` after all gates pass. This is
-a parent decision outside the three standalone verdicts. Never call it
-`CLEAN`. Only the parent merges. Re-enter with the same mode and journal
-on every resume. Standalone and wave loops retain their existing rules.
+Only this mode can resume a ledger hit with a documented corrective action.
+Re-enter with the same journal on every resume. The parent counts distinct
+reviewed heads across resumes. Every P0 or P1 requires a fix and a fresh
+independent review, even after a cap. From Round 2 onward, if no P0/P1
+remains, the parent immediately arbitrates any P2/P3 findings.
 
-## Graph publication admission
-
-For Linear-linked implementation, follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root before implementer edits or merge work. Validate repeatable
---accept-graph-update PR values from this invocation and forward them explicitly
-into each review-comments/land invocation; those skills recheck candidate and
-closure eligibility. Unrelated project coverage gaps do not block mapped PR work.
-A missing maintenance unit may use bounded local reconciliation; carry the main
-SHA, full live evidence and exact delta into each implementation round and PR.
-Scope/dependency/release/human-gate changes require reviewed publication; unknown
-selected evidence blocks fixes. Read-only review remains allowed. Existing review
-and merge requirements hold; a graph-only repair uses the shared exception.
-
-When invoked inside a wave, retain its explicit Run A candidate baseline.
-Refresh admission at the start of every review round and before implementer
-writes, including when main has not changed: Linear and human evidence can move
-independently. Compare the saved semantic digest pair when present, otherwise
-the original pair; a repair published on main uses its saved own-closure pair.
-Unrelated main movement permits continuing after ancestry, clean merge and
-unchanged-condition checks. Publication of the accepted graph on main removes
-that track's obsolete pending flag from composed commands. A new unreviewed
-pending head, real conflict or changed conditions stops the affected PR.
-
-Head observations are per round. The loop's own verified fix commits advance
-its expected head only after gates and a successful pre-push guard; they are
-not foreign drift. Unexpected external commits still require reconciliation.
-Never rerun implementation merely to retry a review/CI result; recover the
-existing PR and apply the normal same-head review marker/CI skip-check. Report
-the final PR head and gate evidence so the wave can verify final seams. These
-context checks are prompt-level and do not remove any local/remote head guard.
-
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
+For a parent decision of `ACCEPTED_WITH_FOLLOWUPS`, run step 3a only after
+the parent explicitly adjudicates each nonblocking finding and authorizes
+release. Report that separate verdict once all gates pass. Never call it
+`CLEAN`. Only the parent merges.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -211,7 +173,7 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/require-controller-host" \
 An unknown, ambiguous, or mismatched host blocks. Do not use a route field as
 the host claim; no whole-loop delegation or fallback self-review.
 
-## Resource permits for wave execution
+## Review and test permits
 
 `--review-slots N` bounds paid reviewer processes, not the whole review/fix/CI
 loop. Validate a positive integer and pass `--review-slots N` to **every**
@@ -225,9 +187,7 @@ it never reduces the reviewer's 1800-second process timeout. If the helper
 returns `SLOT_WAIT_TIMEOUT` with exit 75, no paid review started: stop with a
 retryable queue-wait report: `verdict: BLOCKED`,
 `block_reason_code: SLOT_WAIT_TIMEOUT`, and the paid round count unchanged.
-This code is distinct from review findings and gate failures in wave's
-`REVIEW_RESULT` and final track review record. A later invocation
-rechecks the current head and route before attempting the round again.
+A later invocation rechecks the current head and route before attempting the round again.
 
 `--test-slots N` bounds expensive local gates. For each lint/test/build command,
 run the configured command through `core/land/bin/with-slot --group local-tests
@@ -252,9 +212,17 @@ inspection or ask the user repeatedly to save a trust entry. A concrete denied
 required operation still blocks; never change trust or bypass permissions for it.
 
 ```bash
-MAX_ROUNDS=5; N=0                                        # --max-rounds overrides MAX_ROUNDS
-                                                         # N counts rounds in THIS invocation only —
-                                                         # see "Resuming after ROUNDS_EXHAUSTED"
+MAX_ROUNDS=2
+N=0
+ROUND_OVERRIDE="<--max-rounds value, or empty>"
+if [ -n "$ROUND_OVERRIDE" ]; then
+  MAX_ROUNDS="$ROUND_OVERRIDE"
+fi
+if ! [[ "$MAX_ROUNDS" =~ ^[0-9]+$ ]] || ! [ "$MAX_ROUNDS" -gt 0 ]; then
+  echo 'BLOCKED: --max-rounds requires a positive integer' >&2
+  exit 2
+fi
+printf 'Review cap for this invocation: %s rounds\n' "$MAX_ROUNDS"
 # REVIEWER and IMPLEMENTER were read from pinned route.json above.
 CI_CHECKS="<ci.checks>"                                  # required | all | none
 CI_WAIT_MIN=30                                           # --ci-wait overrides: minutes step 3a
@@ -481,18 +449,23 @@ a PR that no deferred workflow covers.
 
 ## The round
 
-Repeat until an exit gate fires. Default cap: **5 rounds** (`--max-rounds`
-overrides). The cap counts rounds in *this* invocation — `--max-rounds N` means
-"N more rounds", never "N rounds in total across every run against this PR". The
-durable bound on repeated invocations is the ledger in step 5, not `N`.
+Announce the cap before starting. The default is **2 rounds** per invocation.
+Use `--max-rounds N` to override it, for example `--max-rounds 3` for a high-risk
+engine change. Each invocation gets its own budget. The ledger in step 5
+persists across invocations.
 
-**1. Skip-check (and round bound).** Increment N and enforce MAX_ROUNDS before any paid
-review. Assign `HEAD` from the current remote head and recompute route.json from complete
-commit evidence. A foreign head requires reconciliation; the loop's own guarded
-fix head becomes the next expected head. Preserve existing graph admission.
+**1. Skip-check (and round bound).** Enforce `MAX_ROUNDS` at the start of the
+loop, before any paid review. Assign `HEAD` from the current remote head and
+recompute route.json from complete commit evidence. Reconcile any unexpected
+head change. The loop's own guarded fix head becomes the next expected head.
+Reuse the existing PR for review or CI retries.
 
 ```bash
-N=$((N+1)); test "$N" -le "$MAX_ROUNDS"  # false ⇒ ROUNDS_EXHAUSTED
+if [ "$N" -ge "$MAX_ROUNDS" ]; then
+  echo ROUNDS_EXHAUSTED
+  break
+fi
+N=$((N+1))
 HEAD=$(GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json headRefOid --jq .headRefOid)
 ```
 
@@ -586,8 +559,8 @@ for the parent checkpoint above. Otherwise classify:
   another paid round**; leave those threads open for the human.
 
 **Frontend evidence gate — before any `CLEAN` (prompt-level).** For UI changes,
-follow the physical stack root's `ORCHESTRATION.md` **Frontend review evidence**
-contract. Read the ticket/PR's visual eval, including on recovered PRs or a
+follow the [frontend review evidence contract](../../../docs/frontend-review-evidence.md).
+Read the ticket/PR's visual eval, including on recovered PRs or a
 same-head review skip. Confirm that the localhost demo and/or screenshots are
 linked, correspond to the reviewed behavior/revision and have been checked
 against the visible criteria; retain the review/verification observation.
@@ -660,8 +633,8 @@ instead of passing.
 
 **4. Implement and reply.** Re-run the branch-binding block first — the head moved if the
 previous round pushed — and the pre-push guard immediately before the push,
-which is a different check. Pass any explicitly supplied --accept-graph-update
-flags to the implementer; never infer them from prior rounds. Forward the pinned route and explicit --implementation-engine/--any-author too.
+which is a different check. Forward the pinned route and any explicit
+`--implementation-engine` and `--any-author` options to the implementer.
 The current implementation session performs the fixes; the reviewer never does.
 Then: read
 `../review-comments/SKILL.md` and follow it top to bottom, **skipping the section "The confirm gate
@@ -744,7 +717,8 @@ not make it.
 
 ## Exit gates
 
-Report one of these, always with the round count and what it cost:
+Report the round count and cost. Standalone runs use the following verdicts.
+For `--orchestrated`, apply the parent-controlled checkpoints above.
 
 | Verdict | Condition | What you do |
 |---|---|---|
@@ -770,35 +744,25 @@ provenance source, final reviewed SHA and submitted review URL/ID, plus the `--a
 and — when `review_gate.skill_path` is null — the one-line statement that rounds
 ran without a project review gate.
 
-A `CLEAN` or CI `BLOCKED` report also carries the step 3a result: `ci.checks`,
+For `ACCEPTED_WITH_FOLLOWUPS`, include the parent's finding dispositions and
+verified follow-up links. Every run that reached step 3a also reports `ci.checks`,
 the minutes waited, and each check's bucket at `$HEAD`. With `ci.checks: none`
-it carries, plainly: *"no CI gate configured (`ci.checks: none`) — `CLEAN`
-reflects review findings and required frontend evidence, without a CI verdict."*
+state explicitly that the result covers review and required frontend evidence
+without a CI verdict.
 
 When `DEFER_CI=true`, every verdict also states the hold or release status
 and names its durable state path. A release result includes verified run IDs/URLs
-and executed job names. A stop before release leaves the label in place and
-gives `/pr-loop <PR#> --defer-ci` as the resume command; no exit trap removes it.
+and executed job names. A stop before release leaves the label in place. Resume
+standalone runs with `/pr-loop <PR#> --defer-ci`. Orchestrated runs return to
+the parent and preserve `--orchestrated <journal-path>`.
 
 ## Resuming after `ROUNDS_EXHAUSTED`
 
-Re-invoking `/pr-loop <PR#>` **continues from the current head — it does not
-restart the review from round 1**, and it never re-pays for a review of code
-already reviewed. What it does *not* usually do is skip the reviewer call, and the
-reason is the round ordering:
-
-**The cap fires at the top of a round, not before the implementer.** Step 1
-increments `N` and tests it, so `ROUNDS_EXHAUSTED` is raised at the *start* of
-the round that would exceed the cap — after the previous round already ran to
-completion. That previous round answered its `P0`–`P2` findings in step 4 and,
-where a fix was warranted, pushed. So the usual exhausted state is **a new head
-that has never been reviewed**, and the rerun correctly buys exactly one fresh
-review for it. A round with no `P0`–`P2` finding would have exited `CLEAN`
-instead, and a repeat or a failed gate would have exited `BLOCKED`.
-
-That is still a resume rather than a restart, but the thing being resumed is the
-*work*, not the review: the earlier rounds' fixes are pushed, their findings are
-recorded in the ledger, and only the unreviewed delta is paid for.
+A standalone rerun continues from the current head. Step 1 checks the cap
+before incrementing `N`, so the previous round has already answered its
+findings, recorded replies in the ledger and pushed any warranted fix.
+The usual exhausted state is **a new head that has never been reviewed**.
+Rerunning buys a fresh review of that head.
 
 - **The head-SHA marker (step 1) skips the reviewer call only when the head has not
   moved *and* preflight passes.** That second condition rules out most of the

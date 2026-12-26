@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const select=require('../lib/selection.cjs');
-const checks=()=>Object.fromEntries(['scope_plan','scope_build','native','plan_graph','build_graph','foundation']
+const checks=()=>Object.fromEntries(['scope_plan','scope_build','native','foundation']
   .map(k=>[k,{state:'SATISFIED',source:'fixture:'+k,detail:'Verified '+k}]));
 function snapshot(n=3) {
   const candidates=Array.from({length:n},(_,i)=>({issue_id:'T-'+i,project:null,milestone:'M1',priority:i,
@@ -24,14 +24,19 @@ test('greedy trap chooses maximum first',()=>{
   const r=select(s);assert.deepEqual(r.selected_ids,['T-1','T-2']);assert.equal(r.capacity.optimal,true);
   assert.equal(r.outcomes[0].reason,'PAIR_CONSTRAINT');
 });
-test('graph eligible does not waive semantic scope, native or foundations',()=>{
+test('scope, native blockers and foundations require independent evidence',()=>{
   for(const key of ['scope_plan','scope_build','native','foundation']) {
-    const s=snapshot();s.candidates[0].checks[key].state='UNSATISFIED';
-    assert.ok(!select(s).selected_ids.includes('T-0'));
+    for(const state of ['UNSATISFIED','UNKNOWN']) {
+      const s=snapshot();s.candidates[0].checks[key].state=state;
+      const r=select(s);
+      assert.deepEqual(r.selected_ids,['T-1','T-2']);
+      assert.deepEqual(r.planning_ids,['scope_plan','native'].includes(key) ? [] : ['T-0']);
+      assert.equal(r.outcomes[0].build.reasons[0].code,key.toUpperCase());
+    }
   }
 });
 test('plan-only and unknown files remain separately discoverable',()=>{
-  const s=snapshot();s.candidates[0].checks.build_graph.state='UNSATISFIED';
+  const s=snapshot();s.candidates[0].checks.scope_build.state='UNSATISFIED';
   s.candidates[1].file_scope=null;
   const r=select(s);assert.deepEqual(r.selected_ids,['T-2']);assert.deepEqual(r.planning_ids,['T-0','T-1']);
   assert.equal(r.capacity.unfilled,2);
@@ -43,6 +48,8 @@ test('unknown ownership and blocked planning never dispatch',()=>{
 test('above-five request, bound and bad input',()=>{
   const s=snapshot(8);s.requested=8;assert.equal(select(s).selected_ids.length,8);
   for(const n of [0,-1,1.5,13]) assert.throws(()=>select({...s,requested:n}));
+  assert.throws(()=>select({...s,limit:7}));
+  assert.throws(()=>select({...s,limit:13,requested:13}));
   for(const change of [x=>x.complete=false,x=>x.pairs.pop(),x=>x.candidates.push(x.candidates[0]),
     x=>delete x.candidates[0].checks.native.source]) {
     const x=structuredClone(s);change(x);assert.throws(()=>select(x));
@@ -54,7 +61,7 @@ test('bounded search reports uncertainty truthfully',()=>{
   assert.ok(r.capacity.upper_bound>=r.selected_ids.length);
 });
 test('same candidate stage assessment for named dispatch and pool selection',()=>{
-  const s=snapshot();s.candidates[0].checks.build_graph.state='UNKNOWN';
+  const s=snapshot();s.candidates[0].checks.foundation.state='UNKNOWN';
   const whole=select(s).outcomes[0];s.candidates=s.candidates.slice(0,1);s.pairs=[];
   const single=select(s).outcomes[0];assert.deepEqual(single.plan,whole.plan);assert.deepEqual(single.build,whole.build);
 });

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('resource_slots', ROOT / 'core/land/lib/resource_slots.py')
 slots = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(slots)
@@ -58,11 +58,12 @@ class Slots(unittest.TestCase):
                 self.assertEqual(conflict.returncode, 78)
                 self.assertIn('with-slot: refused:', conflict.stderr)
                 self.assertNotIn('RAN', conflict.stdout)
-            for code in (2, 78):
+            for code in (2, 75, 78):
                 child = subprocess.run(prefix + [sys.executable, '-c', f'raise SystemExit({code})'],
                                        capture_output=True, text=True)
                 self.assertEqual(child.returncode, code)
                 self.assertNotIn('with-slot: refused:', child.stderr)
+                self.assertNotIn('resource slot wait expired:', child.stderr)
 
     def test_invalid_groups_and_limits(self):
         for group, limit in [('../escape', 1), ('..', 1), ('.', 1), ('tests', 0), ('tests', True)]:

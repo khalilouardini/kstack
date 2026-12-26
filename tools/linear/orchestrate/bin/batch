@@ -34,15 +34,12 @@ def sha(event, field='head'):
     return value
 
 
-def add_track(tracks, event, after=None):
+def add_track(tracks, event):
     issue, child = string(event, 'issue'), string(event, 'child')
     project = string(event, 'project')
     require(issue not in tracks and all(t['child'] != child for t in tracks.values()),
             'duplicate issue or child')
-    if after:
-        require(project == tracks[after]['project'], 'fix outside source project')
-    tracks[issue] = dict(child=child, project=project, after=after,
-                         action='PLAN', rounds=0, streak=0, seen=[], reviews={})
+    tracks[issue] = dict(child=child, project=project, action='PLAN', rounds=0, reviews={})
 
 
 def invalidate_release(track):
@@ -76,35 +73,24 @@ def observe(track, event):
     require(track['action'] == 'REVIEW', 'bind the new head before reviewing')
     require(all(v[0] != rid for v in track['reviews'].values()), 'review ID reused on another head')
     track['reviews'][head] = signature
-    track['rounds'] += 1
-    track['streak'] = track['streak'] + 1 if worst in (2, 3) else 0
-    repeat = any(k in track['seen'] for k in keys)
-    track['seen'].extend(keys)
-    if worst <= 1:
-        action = 'FIX_AND_REREVIEW'
-    elif worst == 2 and not repeat and track['streak'] < 3:
+    # Count distinct reviewed heads across resumes, even after a P0/P1 fix.
+    track['rounds'] = len(track['reviews'])
+    if worst <= 1 or (worst == 2 and track['rounds'] == 1):
         action = 'FIX_AND_REREVIEW'
     elif findings:
         action = 'ARBITRATE'
     else:
         action = 'CHECK_ORDER'
-    track.update(action=action, review_action=action, review_id=rid, priorities=priorities, repeat=repeat)
+    track.update(action=action, review_action=action, review_id=rid, priorities=priorities)
 
 
 def apply(tracks, event):
     kind, issue = string(event, 'event'), string(event, 'issue')
-    if kind == 'fix':
-        after = string(event, 'after')
-        require(after in tracks, 'unknown source issue')
-        string(event, 'evidence')
-        add_track(tracks, event, after)
-        return
+    require(issue in tracks, 'issue outside authorized batch')
     track = tracks[issue]
     require(track['child'] == string(event, 'child'), 'wrong child')
     require(track['action'] != 'MERGED', 'already merged')
     if kind == 'plan':
-        require(not track['after'] or tracks[track['after']]['action'] == 'MERGED',
-                'prerequisite not merged')
         digest = string(event, 'digest')
         require(re.fullmatch('[a-f0-9]{64}', digest), 'invalid plan digest')
         string(event, 'evidence')
@@ -130,7 +116,7 @@ def apply(tracks, event):
         require(head not in track['reviews'], 'previously reviewed head, reconcile before reuse')
         track.update(pr=pr, branch=branch, head=head, action='REVIEW')
         invalidate_release(track)
-        for field in ('review_id', 'review_action', 'priorities', 'repeat'):
+        for field in ('review_id', 'review_action', 'priorities'):
             track.pop(field, None)
         return
     require((pr, head) == (track['pr'], track['head']), 'PR or head changed')
@@ -153,12 +139,10 @@ def apply(tracks, event):
             dispositions = event['dispositions']
             require(isinstance(dispositions, list) and len(dispositions) == len(track['priorities']),
                     'account for every finding in review order')
-            for item in dispositions:
-                require(item['result'] in ('disproved', 'backlog', 'dependent_fix'),
-                        'unresolved finding')
+            for priority, item in zip(track['priorities'], dispositions):
+                require(item['result'] in ('disproved', 'backlog')
+                        or priority == 3 and item['result'] == 'noted', 'unresolved finding')
                 string(item, 'evidence')
-                if item['result'] == 'dependent_fix':
-                    require(tracks[string(item, 'issue')]['after'] == issue, 'fix missing from batch')
         track.update(action='VERIFY_CI', decision=evidence, base=sha(event, 'base'))
     elif kind == 'green':
         require(track['action'] == 'VERIFY_CI' and track['base'] == sha(event, 'base'),
@@ -179,6 +163,7 @@ def replay(events):
     for item in start['tracks']:
         add_track(tracks, item)
     require(tracks and sorted(tracks) == sorted(start['selected']), 'incomplete dispatch')
+    require(2 <= len(tracks) <= 3, 'expected two or three implementation tickets')
     parent = string(start, 'parent')
     for event in events[1:]:
         apply(tracks, event)
@@ -186,7 +171,7 @@ def replay(events):
     projects = sorted({t['project'] for t in tracks.values() if t['action'] != 'MERGED'})
     return dict(parent=parent, repo=string(start, 'repo'),
                 complete=all(t['action'] == 'MERGED' for t in tracks.values()),
-                projects=projects, tracks={k: {f: v for f, v in t.items() if f not in ('seen', 'reviews', 'review_action')}
+                projects=projects, tracks={k: {f: v for f, v in t.items() if f not in ('reviews', 'review_action')}
                                            for k, t in tracks.items()})
 
 

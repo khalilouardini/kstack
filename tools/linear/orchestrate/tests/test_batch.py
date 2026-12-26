@@ -53,17 +53,17 @@ class Batch(unittest.TestCase):
         return self.gate('merged', rid, n, merge='e' * 40)
 
     def test_partial_or_duplicate_dispatch_cannot_start(self):
-        for bad in (dict(start(1), selected=['APP-1', 'APP-2']), start(1, 1),
-                    dict(start(1), parent='child-1'), start()):
+        for bad in (dict(start(1, 2), selected=['APP-1', 'APP-2', 'APP-3']), start(1, 1),
+                    dict(start(1, 2), parent='child-1'), start(), start(1), start(1, 2, 3, 4)):
             with self.assertRaises(ValueError):
                 journal(self.path, bad)
             self.assertFalse(self.path.exists())
 
     def test_mixed_severity_at_round_twenty_never_accepts_p1_or_p0(self):
-        journal(self.path, start(1))
+        journal(self.path, start(1, 2))
         self.plan()
         for rid in range(1, 20):
-            self.review(rid, 2)
+            self.review(rid, 1)
         for rid, sev in [(20, 1), (21, 0)]:
             row = self.review(rid, 2, sev, 3)
             self.assertEqual(row['action'], 'FIX_AND_REREVIEW')
@@ -71,38 +71,53 @@ class Batch(unittest.TestCase):
                 self.gate('release', rid, dispositions=[dict(result='backlog', evidence='issue')] * 3)
         self.assertEqual(self.review(22)['rounds'], 22)
         self.gate('release', 22)
-        self.assertTrue(self.finish(22)['complete'])
+        self.assertEqual(self.finish(22)['tracks']['APP-1']['action'], 'MERGED')
 
-    def test_distinct_low_heads_trigger_inspection_and_replay_is_free(self):
-        journal(self.path, start(1))
+    def test_round_two_parent_default_requires_linear_followups(self):
+        rules = (HELPER.parents[1] / 'references' / 'review.md').read_text()
+        rules = ' '.join(rules.replace('*', '').replace('`', '').split())
+        self.assertIn('After Round 2, if no P0/P1 remains, arbitrate immediately', rules)
+        self.assertIn('default to ACCEPTED_WITH_FOLLOWUPS', rules)
+        self.assertIn('file or reuse a bounded Linear follow-up', rules)
+
+    def test_round_two_arbitrates_fresh_p2_and_replay_is_free(self):
+        journal(self.path, start(1, 2))
         self.plan()
         self.assertEqual(self.review(1, 2)['action'], 'FIX_AND_REREVIEW')
         self.assertEqual(self.review(1, 2)['rounds'], 1)
-        self.assertEqual(self.review(2, 2)['action'], 'FIX_AND_REREVIEW')
-        self.assertEqual(self.review(3, 2, 3)['action'], 'ARBITRATE')
+        self.assertEqual(self.review(2, 2, 3)['action'], 'ARBITRATE')
+        self.assertEqual(self.review(2, 2, 3)['rounds'], 2)
         ticket = dict(result='backlog', evidence='APP-20')
+        note = dict(result='noted', evidence='cosmetic')
         with self.assertRaisesRegex(ValueError, 'every finding'):
-            self.gate('release', 3, dispositions=[ticket])
-        self.gate('release', 3, dispositions=[ticket, dict(result='disproved', evidence='test')])
-        self.assertTrue(self.finish(3)['complete'])
+            self.gate('release', 2, dispositions=[ticket])
+        with self.assertRaisesRegex(ValueError, 'unresolved finding'):
+            self.gate('release', 2, dispositions=[note, note])
+        self.gate('release', 2, dispositions=[ticket, note])
+        self.assertEqual(self.finish(2)['tracks']['APP-1']['action'], 'MERGED')
 
-    def test_repeated_finding_before_threshold_and_new_p1(self):
-        journal(self.path, start(1))
+    def test_repeated_finding_then_new_p1(self):
+        journal(self.path, start(1, 2))
         self.plan()
         self.review(1, 2, title='Handle null.')
         self.assertEqual(self.review(2, 2, title='Handle  NULL')['action'], 'ARBITRATE')
         self.assertEqual(self.review(3, 1, title='Handle null')['action'], 'FIX_AND_REREVIEW')
 
-    def test_early_disagreement_cannot_override_a_p1(self):
-        journal(self.path, start(1))
+    def test_round_two_arbitrates_p2_after_a_p1_fix(self):
+        journal(self.path, start(1, 2))
         self.plan()
         self.review(1, 1, 2)
         with self.assertRaisesRegex(ValueError, 'without P0 or P1'):
             self.gate('arbitrate', 1)
-        self.review(2, 2)
-        self.gate('arbitrate', 2)
+        self.assertEqual(self.review(2, 2)['action'], 'ARBITRATE')
         self.gate('release', 2, dispositions=[dict(result='disproved', evidence='replay')])
-        self.assertTrue(self.finish(2)['complete'])
+        self.assertEqual(self.finish(2)['tracks']['APP-1']['action'], 'MERGED')
+
+    def test_early_p2_disagreement_can_be_arbitrated(self):
+        journal(self.path, start(1, 2))
+        self.plan()
+        self.review(1, 2)
+        self.assertEqual(self.gate('arbitrate', 1)['tracks']['APP-1']['action'], 'ARBITRATE')
 
     def test_replayed_plan_is_idempotent_and_changed_plan_needs_revalidation(self):
         journal(self.path, start(1, 2))
@@ -112,7 +127,7 @@ class Batch(unittest.TestCase):
         self.plan(2)
         self.plan()
         self.assertEqual(journal(self.path)['tracks']['APP-1']['action'], 'VERIFY_CI')
-        self.send('plan', digest='c' * 64, evidence='new scope pins')
+        self.send('plan', digest='c' * 64, evidence='updated scope')
         with self.assertRaises(ValueError):
             self.gate('green', 1)
         self.assertEqual(self.review(1)['rounds'], 1)
@@ -120,7 +135,7 @@ class Batch(unittest.TestCase):
         self.finish(1)
 
     def test_ci_repair_invalidates_release_until_changed_head(self):
-        journal(self.path, start(1))
+        journal(self.path, start(1, 2))
         self.plan()
         self.review(1)
         self.gate('release', 1)
@@ -133,16 +148,15 @@ class Batch(unittest.TestCase):
                 self.gate(kind, 1)
         self.assertEqual(self.review(2)['rounds'], 2)
         self.gate('release', 2)
-        self.assertTrue(self.finish(2)['complete'])
+        self.assertEqual(self.finish(2)['tracks']['APP-1']['action'], 'MERGED')
 
-    def test_no_pr_and_dependent_repair_keep_parent_alive(self):
-        self.assertEqual(journal(self.path, start(1, 2))['projects'], ['project-A', 'project-B'])
+    def test_no_pr_keeps_parent_alive_without_adding_followups(self):
+        self.assertEqual(journal(self.path, start(1, 2, 3))['projects'], ['project-A', 'project-B'])
         self.plan()
         self.review(1, 3)
-        self.send('fix', 3, after='APP-1', project='project-A', evidence='APP-3')
-        with self.assertRaisesRegex(ValueError, 'prerequisite'):
-            self.plan(3)
-        self.gate('release', 1, dispositions=[dict(result='dependent_fix', issue='APP-3', evidence='link')])
+        with self.assertRaisesRegex(ValueError, 'outside authorized batch'):
+            self.send('fix', 4, after='APP-1', project='project-A', evidence='APP-4')
+        self.gate('release', 1, dispositions=[dict(result='noted', evidence='cosmetic')])
         self.assertFalse(self.finish(1)['complete'])
         self.plan(2)
         self.review(2, n=2)
@@ -156,7 +170,7 @@ class Batch(unittest.TestCase):
         self.assertTrue(self.finish(3, 3)['complete'])
 
     def test_head_change_invalidates_release_and_green(self):
-        journal(self.path, start(1))
+        journal(self.path, start(1, 2))
         self.plan()
         self.review(1)
         self.gate('release', 1)
@@ -169,7 +183,7 @@ class Batch(unittest.TestCase):
         self.gate('release', 2)
         with self.assertRaises(ValueError):
             self.send('green', pr=1, head=f'{2:040x}', review_id=2, base='c' * 40, evidence='ci')
-        self.assertTrue(self.finish(2)['complete'])
+        self.assertEqual(self.finish(2)['tracks']['APP-1']['action'], 'MERGED')
 
     def test_wrong_identity_branch_or_severity_leaves_prior_state_intact(self):
         journal(self.path, start(1, 2))
@@ -188,7 +202,7 @@ class Batch(unittest.TestCase):
 
     def test_cli_resume_from_disk(self):
         command = [sys.executable, str(HELPER), str(self.path)]
-        created = subprocess.check_output(command + ['-'], input=json.dumps(start(1)), text=True)
+        created = subprocess.check_output(command + ['-'], input=json.dumps(start(1, 2)), text=True)
         self.assertEqual(json.loads(created), json.loads(subprocess.check_output(command)))
         bad = subprocess.run(command + ['-'], input='{}', text=True, capture_output=True)
         self.assertNotEqual(bad.returncode, 0)

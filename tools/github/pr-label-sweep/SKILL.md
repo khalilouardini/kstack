@@ -1,6 +1,6 @@
 ---
 name: pr-label-sweep
-version: 0.4.0
+version: 0.4.1
 description: Sweep open GitHub PRs and add the labels the consuming repo's rules call for — from the linked tracker issue's project and labels, the changed paths, and client keywords in the title and branch — each label citing the evidence that fired it. Dry-run by default; add-only; never creates a repo label. Use when asked to "label my PRs", "tag the open PRs", "sweep PR labels", or "/pr-label-sweep [--apply] [--pr N]". (kstack)
 ---
 
@@ -17,14 +17,6 @@ is passed (on the invocation, or as a confirmation after reviewing the table).
 
 Not for removing labels, creating or renaming repo labels, or labelling issues.
 Filtering a backlog by label is `/triage --label`.
-
-## Recurring application
-
-Requests to run this sweep periodically route to
-`tools/github/sweep-schedules/SKILL.md`. That setup records recurring `--apply`
-authorization and defaults to every three hours; an ordinary manual invocation
-still requires `--apply`. Each scheduled run keeps the proposal table and
-verification, and never broadens the selected repository or archive scope.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -148,8 +140,8 @@ comments and fenced code blocks. `bin/pr_label_sweep.py` implements this rule an
 
 The words are Linear's magic words (`linear.app/docs/gitlab`) plus `refs`. Linear
 itself links a PR by its title, its branch, or a magic word and issue ID in its
-description. This sweep is add-only and scheduled, so a wrong tracker label returns
-after each hand removal, while a missing one costs one `Part of <KEY>` line in the
+description. A later add-only sweep can reapply a wrong tracker label
+after manual removal, while a missing one costs one `Part of <KEY>` line in the
 body. The rule therefore gives up some real links to avoid wrong ones.
 
 > **Worked example (OGUR, 2026-11-06).** PR #773's only body keys are citations such

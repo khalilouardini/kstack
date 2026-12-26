@@ -220,6 +220,13 @@ class EvidenceTests(unittest.TestCase):
                                        '[P3] is discussed here as context, not a finding.')])
         self.assertEqual(value['status'], 'REVIEW_CLEAR')
 
+    def test_process_question_alone_does_not_trigger_a_fix_round(self):
+        body = ('### Overall assessment\nNo findings.\n'
+                '### Questions\nShould the tracker link to the scope document?')
+        value = self.check([review(body=body)])
+        self.assertEqual(value['status'], 'REVIEW_CLEAR')
+        self.assertEqual(value['findings'], [])
+
     def test_formatted_malformed_finding_still_blocks(self):
         body = '### Findings\n1. **[P9] Invalid** — `file.py:8`\n### Overall assessment\nNeeds work.'
         with self.assertRaises(rt.Blocked):

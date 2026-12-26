@@ -156,6 +156,35 @@ class DisposableCheckoutTests(ShellCase):
         self.assertEqual(re.findall(r'disposable\s+(?:detached\s+)?worktree', text), [])
 
 
+class RoundBudgetTests(ShellCase):
+    @each_shell
+    def test_announced_default_and_explicit_budget_stop_before_extra_review(self, argv):
+        for override, limit in [('', 2), ('1', 1), ('3', 3), ('6', 6)]:
+            with self.subTest(override=override):
+                script = fence('MAX_ROUNDS=2').replace('<--max-rounds value, or empty>', override)
+                script += 'gh() { echo "head-$N"; }\nfor attempt in 1 2 3 4 5 6 7; do\n'
+                script += fence('echo ROUNDS_EXHAUSTED')
+                script += 'echo "$HEAD"\ndone\n'
+                result = subprocess.run([*argv, '-c', script], cwd=self.root,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    f'Review cap for this invocation: {limit} rounds',
+                    *(f'head-{n}' for n in range(1, limit + 1)),
+                    'ROUNDS_EXHAUSTED',
+                ])
+
+    @each_shell
+    def test_invalid_round_override_blocks(self, argv):
+        for override in ('0', '-1', '2+2'):
+            with self.subTest(override=override):
+                script = fence('MAX_ROUNDS=2').replace('<--max-rounds value, or empty>', override)
+                result = subprocess.run([*argv, '-c', script], cwd=self.root,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn('--max-rounds', result.stderr)
+
+
 class ModeDefaultTests(ShellCase):
     def resolve(self, argv, **overrides):
         values = dict(REVIEWER_ENGINE='codex', FAST_MODE='auto', DEFER_CI_MODE='auto',
