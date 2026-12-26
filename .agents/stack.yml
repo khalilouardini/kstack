@@ -1,0 +1,17 @@
+stack: 2
+project: neon-smoke
+identities:
+  maintainer: null
+  reviewer: null
+  implementer: null
+review_engines:
+  reviewer: codex
+  implementer: antigravity
+antigravity_review_model:
+  slug: gemini-4-neon-high
+  effort: high
+gates:
+  test: python3 -B -m unittest -v
+review_gate:
+  skill_path: null
+  scope: null
