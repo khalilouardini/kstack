@@ -1,20 +1,21 @@
-// Pure, bounded selection. The Workflow sandbox embeds this function verbatim.
+// Bounded selection for /next and single-issue dispatch.
 function selectCandidates(input) {
   const fail = message => { throw new Error('selection: ' + message); };
   const text = x => typeof x === 'string' && x.trim().length > 0;
   const positive = x => Number.isSafeInteger(x) && x > 0;
   const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
   const states = ['SATISFIED','UNSATISFIED','UNKNOWN'];
-  const checks = ['scope_plan','scope_build','native','plan_graph','build_graph','foundation'];
-  const planChecks = ['scope_plan','native','plan_graph'];
+  const planChecks = ['scope_plan','native'];
+  const checks = [...planChecks,'scope_build','foundation'];
   if (!input || input.schema_version !== 2 || input.complete !== true)
     fail('version 2 and a complete considered pool are required');
   if (!text(input.snapshot_id) || !/^[0-9a-f]{40}$/.test(input.source_revision || '') ||
       !Array.isArray(input.command) || input.command.some(x => !text(x)))
     fail('snapshot, skill revision and exact command tokens are required');
   const limit = input.limit ?? 12, budget = input.search_budget ?? 100000;
-  if (!positive(input.requested) || !positive(limit) || input.requested > limit)
-    fail('requested must be positive and no greater than the explicit selection limit ' + limit);
+  if (!positive(limit) || limit > 12) fail('selection limit must be 1..12');
+  if (!positive(input.requested) || input.requested > limit)
+    fail('requested must be positive and no greater than the selection limit ' + limit);
   if (!positive(budget) || budget > 1000000) fail('search_budget must be 1..1000000');
   if (!Array.isArray(input.candidates) || input.candidates.length > 1000 || !Array.isArray(input.pairs))
     fail('candidates (at most 1000) and pairs are required; never truncate the pool');

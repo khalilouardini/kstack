@@ -1,6 +1,6 @@
 ---
 name: linear-feature-intake
-version: 0.2.0
+version: 0.2.1
 description: Turn a gated feature request into the correct Linear records — and nothing else. Searches for equivalent existing work first, then executes only the disposition a product-manager verdict block implies: no ticket for OUT, one research issue for NEEDS-EVIDENCE, one backlog issue for a future milestone, a meta issue plus children for the active one. Never overrides the verdict. Use when asked to "file this", "create the tickets for this", or "/linear-feature-intake …". (kstack)
 ---
 
@@ -238,8 +238,9 @@ After approval:
 - `dueDate` only if `/spec` produced one. An invented due date is noise the release
   audit will later have to discount.
 - For every frontend implementation ticket, including mixed frontend/backend
-  work, follow the physical stack root's `ORCHESTRATION.md` section **Frontend
-  review evidence**. Its **Evals** section names a stable review eval ID,
+  work, follow the physical stack root's
+  [frontend evidence contract](../../../docs/frontend-review-evidence.md).
+  The ticket's **Evals** section names a stable review eval ID,
   localhost demo and/or screenshots, reproducible steps, visible pass criteria,
   reviewer/runner and evidence destination. Prepare the contract before writing
   and verify it on read-back. Missing details remain explicit planning gaps;

@@ -158,7 +158,7 @@ Release only after independent review clearance and applicable frontend
 evidence. Standalone clearance requires no P0–P2 findings. An orchestrated
 child also needs the parent's head-bound release decision and follows the
 [arbitration rules](../../../linear/orchestrate/references/review.md) for
-individually adjudicated P2 findings.
+individually adjudicated P2/P3 findings.
 
 ```bash
 GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer-ci" \
@@ -192,9 +192,11 @@ runs; those are never the deferred gate's evidence.
 
 On a review disagreement, failed local gate, exhaustion or interruption before
 release, retain the label and durable state. Report plainly that CI is held and
-give the state path and `/pr-loop <PR#> --defer-ci` resume command. Do not remove
-the label in an exit trap. An existing hold without this controller's saved state
-blocks instead of removing somebody else's hold.
+give the state path. Resume standalone with `/pr-loop <PR#> --defer-ci`.
+Orchestrated children resume only through their parent, retaining
+`--orchestrated <journal-path>` and the original round and slot options.
+Do not remove the label in an exit trap. A hold without this controller's
+saved state blocks the run.
 
 After release, a CI failure/timeout leaves CI released. A same-head rerun reuses
 the review and pinned run; a manually rerun GitHub workflow is verified at its

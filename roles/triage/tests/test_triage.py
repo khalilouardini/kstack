@@ -107,6 +107,20 @@ class PromptContract(unittest.TestCase):
                        '**prompt-level**', 'GitHub only', 'collision', '"x"']:
             self.assertIn(phrase, skill)
 
+    def test_proposals_default_to_per_project_state(self):
+        skill = (ROOT / 'roles/triage/SKILL.md').read_text()
+        config = skill.split('## Configuration', 1)[1].split('## Hard rule', 1)[0]
+        setting = config.split('- **`triage_output_dir`**', 1)[1].split('\n- **', 1)[0]
+        default = '${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/'
+        self.assertIn('missing or null', setting)
+        self.assertIn(default, setting)
+        self.assertIn('consuming repo root', setting)
+        self.assertNotIn('spec_output_dir', skill)
+        self.assertIn('triage_output_dir', skill.split('### Proposal file', 1)[1])
+        self.assertIn(default, (ROOT / 'CONVENTIONS.md').read_text())
+        self.assertRegex((ROOT / 'project-template/stack.yml').read_text(),
+                         r'(?m)^triage_output_dir: null\b')
+
     def test_status_reuses_contracts_and_preserves_every_verdict(self):
         skill = (ROOT / 'roles/triage/SKILL.md').read_text()
         status = (ROOT / 'roles/triage/references/pr-status.md').read_text()
@@ -123,6 +137,16 @@ class PromptContract(unittest.TestCase):
                        'Answered is not resolved', 'outdated is not fixed',
                        'UNKNOWN / no accessible loop report', 'last author/time']:
             self.assertIn(phrase, status)
+
+    def test_batch_verdict_is_not_blanket_clearance(self):
+        status = (ROOT / 'roles/triage/references/pr-status.md').read_text()
+        policy = ' '.join(status.split('**Batch dispositions.**', 1)[1].split())
+        for phrase in ['current head, review ID and individual finding',
+                       'verified Linear follow-up link',
+                       'A verdict alone never clears a hold',
+                       'P0/P1, unresolved threads, requested changes',
+                       'ACCEPTED_WITH_FOLLOWUPS']:
+            self.assertIn(phrase, policy)
 
     def test_project_delegates_membership_but_includes_terminal_containers(self):
         project = (ROOT / 'roles/triage/references/project-filter.md').read_text()

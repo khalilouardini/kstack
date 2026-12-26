@@ -1,6 +1,6 @@
 ---
 name: linear-release-audit
-version: 0.2.0
+version: 0.2.1
 description: Audit a release project against its gate criteria using Linear and GitHub evidence together — what is complete, active, blocked, unstarted, or falsely complete (Done with no acceptance evidence) — plus date/dependency incoherence, open review findings, and red CI. Never treats a merged implementation PR as proof a gate passed. Ends with three next actions. Use when asked "will we hit the release date", "audit the release", or "/linear-release-audit "<project>" [--apply]". (kstack)
 ---
 
@@ -104,7 +104,7 @@ question being asked — is CI red *now* — so no timestamp filter applies here
 
 For frontend work, fetch the full issue and PR bodies and inspect linked
 artifacts under the physical stack root's
-[Frontend review evidence](../../../ORCHESTRATION.md#frontend-review-evidence)
+[Frontend review evidence](../../../docs/frontend-review-evidence.md)
 contract. Record missing or stale required visuals explicitly; a merged PR alone
 does not supply them.
 

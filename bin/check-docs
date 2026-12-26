@@ -3,8 +3,7 @@
 
 Stdlib only. Does not fetch external URLs or validate command semantics.
 Markdown links/images outside code and HTML href/src attributes are checked,
-including fragments into Markdown headings and HTML IDs. Vendored documents
-are excluded; their catalog entries are still required.
+including fragments into Markdown headings and HTML IDs.
 """
 
 from __future__ import annotations
@@ -180,7 +179,7 @@ def main() -> int:
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.md", "*.html"],
         cwd=REPO,
     ).decode()
-    paths = sorted({REPO / p for p in listing.split("\0") if p and not p.startswith("tools/external/")})
+    paths = sorted({REPO / p for p in listing.split("\0") if p})
     failures = check_links(paths, REPO) + check_catalog(REPO)
     for failure in failures:
         print(f"FAIL  {failure}")

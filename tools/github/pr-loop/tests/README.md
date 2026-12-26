@@ -15,14 +15,14 @@ after a verified review (read-only checkout included), kept after a BLOCKED roun
 and refused inside the repository; the redacted reviewer streams and the session-log
 pointer; and a review posted before a crash, timeout, denial or BLOCKED report,
 named in the BLOCKED report and reused at the same head without a launch. `test_shell_snippets.py` runs the
-first-review path trigger and the ledger key as `SKILL.md` prints them, and
+round cap, first-review path trigger and ledger key as `SKILL.md` prints them, and
 review-claude-pr's disposable-checkout commands (into `$REVIEW_SCRATCH` when set),
 under bash and zsh; a shell that is not installed skips its subtest. No test calls a model or
 GitHub.
 
 These checks prove deterministic boundaries, not that a live model can read the
 skill, obey the review-only contract, obtain host permissions, review accurately,
-or publish a review. The loop's ledger, round cap, graph admission, CI and guarded
+or publish a review. The loop's ledger, round cap, CI and guarded
 fix/commit/push choreography remain prompt-level. Live validation must name its
 PR, exact head, actual engine/model, account, review ID and outcome separately.
 Do not review unrelated PRs as smoke tests or install this branch globally.

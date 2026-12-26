@@ -4,7 +4,7 @@
 
 Use the installed [pr-loop](../../../github/pr-loop/SKILL.md) with
 `--orchestrated <absolute-journal-path>` only for a verified child. This
-changes the step 3 handoff. Keep route, identity, authorship, graph checks,
+changes the step 3 handoff. Keep route, identity, authorship,
 permits, independent review, local gates, branch binding and push guards.
 Never combine it with `--merge` or `--no-defer-ci`. For a verified no-CI
 repository (`ci.checks: none`), skip all hold operations. Still require the
@@ -39,64 +39,48 @@ marker, commit and current head independently before recording `review`.
 Check for outstanding findings across earlier heads, including changes requested
 and human comments. Unknown severity or missing evidence holds the decision.
 
-- **P0 or P1 always requires correction and another independent round.** This
-  wins over every other outcome, even after repeated disagreements or a cap.
-  Require a reproducer and regression coverage. On a contested report isolate
-  the failure, correct the underlying assumption or add a meaningful test
-  proving the invariant, then review the resulting head. No waiver, empty
-  commit, ticket substitution or automatic downgrade.
-- For fresh P2 findings default to FIX. At the third consecutive P2/P3-only
-  reviewed head, a repeated concern (even reworded), a disagreement or an
-  oscillating fix, arbitrate before spending another round. Record an
-  `arbitrate` event for an early P2 disagreement or semantic repeat, including
-  the new evidence. Inspect P3-only
-  reports immediately. Three is an inspection trigger, never a merge rule.
-  Compare supported inputs, reachable failure, frequency, impact, regression
-  risk, acceptance, contracts and reliability of the failing proof. Look for
-  earlier fixes undoing one another. Prefer one invariant and regression tests
-  covering both sides. A real blocker, including a misclassified P3, gets FIX
-  and a fresh review. Every changed head requires review, even the last fix
-  after `ROUNDS_EXHAUSTED`.
-- For disproved findings retain counterevidence. For a real but nonblocking
-  concern record the residual impact, why safe to ship now, and the verified
-  ticket or dependent repair. Record one disposition per finding in original
-  order. Never buy another round solely for cosmetic P3 churn. Never call
-  a review containing P2 findings `CLEAN`. A parent acceptance is a separate
-  `ACCEPTED_WITH_FOLLOWUPS` decision. It can account only for those exact
-  adjudicated findings, never erase triage history, a requested change,
-  unresolved blocking thread or a required approval.
-- The child replies under its verified implementer identity. The parent may
-  resolve an agent finding thread as maintainer only after checking the actual
-  fix or documented disposition, the complete replies and the absence of newer
-  objections. Verify the resulting thread state. Never bulk-resolve, dismiss
-  a review or assume an outdated or answered thread is resolved. Preserve
-  independent holds. An ignored finding never counts as disposition.
+Count one round per **distinct verified head** for this PR in the journal,
+across invocations. Replaying the same review costs no round. The child's
+`--max-rounds` budget never delays the parent's decision.
 
-`ROUNDS_EXHAUSTED` is a checkpoint. Reconcile what was pushed, then resume
-the same child and command immediately on an unreviewed fix. For `BLOCKED`,
-diagnose the exact cause. Resolve repeats as above. Repair local gates,
-evidence or integration gaps before re-entry. Requeue a permit timeout without
-charging a round. A same-head review retry reuses submitted evidence.
+- **P0/P1 always block.** Require a fix and a fresh independent review of the
+  new head, even past the cap. On disagreement isolate the failure and require
+  a meaningful correction and regression test. No waiver, empty commit,
+  automatic downgrade or ticket substitution.
+- Round 1 defaults to FIX for a fresh P2. Arbitrate disputed or repeated
+  concerns immediately, recording an early `arbitrate` event with the evidence.
+  Inspect P3-only reports immediately. With no findings, check merge order.
+- **After Round 2**, if no P0/P1 remains, **arbitrate immediately** on any
+  remaining P2/P3 and default to **`ACCEPTED_WITH_FOLLOWUPS`**. Apply this
+  even if Round 1 had blockers and on every later reviewed head. Do not buy
+  Round 3 for non-blocking findings. Check reproducibility, impact, acceptance
+  and regression risk. A real blocker or acceptance failure requires a fix
+  and fresh review regardless of its reported severity.
+- Record one disposition per finding in review order. Cite counterevidence
+  for disproved reports and note cosmetic P3s once. For each valid non-blocking
+  P2, explain why shipping is safe and file or reuse a bounded Linear follow-up.
+  Before release, verify the link and give triage the decision, evidence and
+  matching PR, head, review ID and finding. Parent acceptance never makes a
+  P2 review `CLEAN` or waives required approvals, requested changes, unresolved
+  blocking threads or other holds.
+- Have the child reply under its verified implementer identity. Resolve an
+  agent thread as maintainer only after checking the fix or disposition,
+  complete replies and absence of newer objections. Verify the resulting
+  thread state. Never bulk-resolve or dismiss reviews.
 
-## Dependent repairs and backlog
+On `ROUNDS_EXHAUSTED`, reconcile pushes. Resume the same child immediately
+for a required fresh review of an unreviewed fix. On `BLOCKED`, diagnose and
+repair the specific hold before re-entry. Requeue permit timeouts for free.
 
-Fix acceptance failures and release blockers in place. If a necessary, important
-repair is independently shippable **after** the source and shipping the source
-alone is safe, create a scoped bug in the same project with a native dependency
-and clear acceptance test. Register it with `fix` in this batch. Use a fresh
-verified child under the same parent. Keep it waiting for the verified source
-merge before dispatching implementation. Apply the same admission, plan, CI,
-triage and merge rules. Never create circular dependencies. A prerequisite
-cannot be postponed downstream.
+## Linear follow-ups
 
-For other valid follow-ups use the source project's Linear backlog under its
-workspace contract. Search all states for duplicates using project, source
-PR, path and root cause. Reuse an existing issue when appropriate. For a new
-one include evidence links, severity, impact, reproduction, expected behavior
-and regression test. Record a mutation ledger, resolve actual team/project and
-status IDs, write once and read back links and relations. On uncertain writes
-query before retrying. Record the ticket against the decision. Never promote
-unrelated backlog work or file disproved findings as bugs.
+Keep follow-ups in the source project's backlog under its workspace contract.
+Search all states by project, PR, path and root cause. Reuse existing issues,
+otherwise file one bounded issue per distinct cause with evidence links,
+severity, impact, reproduction, expected behavior and a regression test.
+Verify team, project and status IDs, record each mutation, write once and read
+back links and relations. Query uncertain writes before retrying. Never file
+disproved findings, postpone prerequisites or expand this batch.
 
 ## Final CI
 

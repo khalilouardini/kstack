@@ -203,12 +203,23 @@ labelled evidence in the derived agent assessment. The overview requires
 submitted evidence. Retain earlier heads as linked history. Within one head,
 use the latest valid review and retain earlier contradictory findings.
 Earlier same-head summary-only P0–P2 findings retain an evidence hold
-until reconciled by linked reviewer/human disposition. Keep outstanding
-required approvals and unresolved blocking findings as separate holds.
+until reconciled by linked reviewer/human disposition or the narrow batch
+exception below. Keep outstanding required approvals and unresolved blocking
+findings as separate holds.
+
+**Batch dispositions.** When the authorized
+[batch parent](../../../tools/linear/orchestrate/references/review.md) supplies
+a decision, match the repository, PR, current head, review ID and individual
+finding. Retain every finding. Only clear a summary P2 hold when the verified
+decision disproves it with evidence or accepts it as non-blocking with a
+verified Linear follow-up link. A verdict alone never clears a hold. Preserve
+all other holds, including P0/P1, unresolved threads, requested changes and
+missing approvals. A changed head needs fresh independent review.
 
 Report three separate results:
 
-1. **Posted loop report**: CLEAN/BLOCKED/ROUNDS_EXHAUSTED only when an actual
+1. **Posted loop report**: CLEAN/BLOCKED/ROUNDS_EXHAUSTED, or the separate
+   `ACCEPTED_WITH_FOLLOWUPS` batch verdict, only when an actual
    attributable run report is accessible (linked conversation report by the
    configured maintainer/implementer, or a user-provided run artifact). Record
    source/author/date, report head, reviewed head, invocation round and cap, and
@@ -229,9 +240,9 @@ Report three separate results:
    unclassified threads separately. Deduplicate by thread ID, not title or
    number of replies. Link every finding title and its last published reply,
    last author/time, outdated flag, original/reviewed SHA if available and
-   resolution state. Also surface current summary-only P0–P2 findings as holds;
-   a lack of inline threads cannot erase them. Missing severity/association
-   stays unknown with an evidence hold, not P3 or resolved.
+   resolution state. Show current summary-only P0–P2 findings as holds unless
+   covered by a verified batch disposition above. Link any such disposition.
+   Missing severity/association stays unknown with an evidence hold.
 
 A last reply saying "fixed" is a **claimed fix**, with any commit link recorded.
 Compare relevant diff evidence if available, label any observed fix separately,

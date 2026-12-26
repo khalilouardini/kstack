@@ -1,6 +1,6 @@
 ---
 name: land
-version: 0.7.1
+version: 0.8.0
 description: Land an agent session's work safely — dedicated branch, concurrent-session guards re-run before every commit, the repo's own lint and test gates from .agents/stack.yml, atomic commits, then one PR. Stops at the PR; merging is a human decision. Use when asked to "land this", "commit and push", "open a PR", "ship it", or "/land". (kstack)
 ---
 
@@ -9,18 +9,7 @@ description: Land an agent session's work safely — dedicated branch, concurren
 ## When to invoke
 
 Work is done in the working tree and needs to become a reviewable PR. Invoke as
-`/land [<type>/<name>] [--accept-graph-update <PR#>]... [--local-graph]`.
-
-For Linear-linked implementation, before commits/pushes follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Report project coverage warnings separately; verify the linked units
-and their relevant dependency closure on fresh main before commits/pushes.
-Mapped eligible work may proceed despite unrelated missing tickets. A selected
-missing maintenance unit may use the contract's bounded local reconciliation;
-include its main SHA, live evidence and exact delta in the implementation PR.
-Scope/dependency/release/human-gate changes require reviewed publication, or this
-invocation's explicitly accepted reviewed graph PR. Graph-only repair PRs retain
-their exception. This does not relax any land gate.
+`/land [<type>/<name>]`.
 
 This skill assumes **other agent sessions may be sharing this working directory
 and the machine's global state right now**. Most of its steps exist for that
@@ -28,16 +17,6 @@ reason, and they re-run before every commit rather than once at the start.
 
 It stops at the PR. It does not merge, and it is not an auto-ship pipeline —
 see "What this skill is NOT for".
-
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -135,11 +114,10 @@ Two things actually protect you, in order:
    In a shared worktree this is the best available check — not a guarantee, and
    not a substitute for (1).
 
-**Headless graph node (prompt-level):** wherever this procedure asks a human
-to decide — including unaccounted tracked modifications (Step 2) or a red gate
-not caused by the change (Step 7) — return `STOPPED` with `stop_reason` and the
-concrete evidence instead of waiting. Preserve the workspace; never resume on
-your own judgement. This changes no gate, identity, or refusal rule.
+**In an orchestrated child (prompt-level)**, stop and return the evidence
+to the parent whenever this procedure calls for human judgment. Examples
+include unexplained tracked changes (Step 2) and a pre-existing red gate
+(Step 7). Preserve the workspace and all gates, identities and refusals.
 
 ## Step 0 — baseline, before you touch anything
 
@@ -273,18 +251,19 @@ it alone too, and report it.
 
 ## Step 7 — gates before push
 
-When a composing wave/pr-loop supplies a local-test budget, run configured gate
+When a parent or `/pr-loop` supplies a local-test budget, run configured gate
 commands through canonical `core/land/bin/with-slot --group local-tests --limit N
 -- <argv...>` from the verified worktree. Use the shell explicitly for configured
 shell commands. This host-local cooperative permit bounds command concurrency;
 it does not change required tests or override project/user test-scope rules.
-The permit wait has its own 7200-second default. Exit 75 means the wait expired
-before the gate ran; report a retryable queue delay, not a failed gate, and
+The permit wait has its own 7200-second default. Exit 75 with
+`resource slot wait expired:` on stderr means the wait expired before the
+gate ran. Report a retryable queue delay and
 recheck the branch/head before retrying. `--wait SEC` may set another bound.
 Exit 78 accompanied by `with-slot: refused:` on stderr means permit setup or
 command launch failed before the gate ran. Stop, report the setup error, and
 correct it before retrying; do not consume a gate repair attempt. A child may
-return 78 itself, so require the wrapper diagnostic as well as the status.
+return 75 or 78 itself, so require the wrapper diagnostic as well as the status.
 Do not hold it during review or CI waits. Without a supplied budget this procedure
 retains its normal gate invocation.
 
@@ -309,10 +288,10 @@ let the human decide. Do not silently accept it.
 
 ## Frontend evidence before review
 
-For UI changes, follow the physical stack root's `ORCHESTRATION.md`
-**Frontend review evidence** contract. Read the ticket's visual eval and graph
-acceptance, then supply the implemented revision's localhost demo instructions/
-observations and/or screenshots before opening the PR for review. Carry modes,
+For UI changes, follow the [frontend review evidence contract](../../docs/frontend-review-evidence.md).
+Read the ticket's visual eval and acceptance criteria. Before opening the PR,
+supply demo instructions and observations for the implemented revision,
+screenshots, or both. Carry modes,
 route/states/viewports, visible criteria, revision and artifact links into the
 PR body and linked ticket. A bare localhost URL, tests or CI alone do not fulfill
 it. Missing or stale visuals remain an explicit blocker to review readiness;
@@ -338,8 +317,8 @@ Carry known file overlaps from the approved plan into a **Pending overlap** PR
 section with exact PRs/paths and integration obligations. Overlap alone does not
 block opening a PR. Before merge, the owner fetches current default main, rebases
 if behind, resolves conflicts, reruns gates and obtains review of any changed
-head. This includes overlaps between tickets selected in the same wave. It grants
-no permission to merge or depend on an unrelated unmerged foundation.
+head. These requirements also apply within a batch. Overlap grants no
+permission to merge or depend on an unrelated unmerged foundation.
 
 Body: what changed and why, the gate results as evidence (`<gates.lint>` clean,
 `<gates.test>` N passed), and anything a reviewer should look at first. A merged

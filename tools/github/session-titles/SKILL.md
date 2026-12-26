@@ -1,6 +1,6 @@
 ---
 name: session-titles
-version: 0.5.0
+version: 0.5.1
 description: Sweep open agent sessions (Claude Code and Codex), resolve the GitHub PR and issue key each one is working on, and prefix each session title so the session list is scannable at a glance. Dry-run by default; nothing is renamed until --apply. Use when asked to "label my sessions", "what is each session working on?", "retitle the agent sessions", or "/session-titles [--apply] [--include-archived]". (kstack)
 ---
 
@@ -15,14 +15,6 @@ Phase 1 always runs and prints the proposed diff; nothing is renamed until
 `--apply` is passed (either on the invocation or as a confirmation after
 reviewing the dry-run table). Not for creating, archiving, or resuming
 sessions — this only rewrites titles.
-
-## Recurring application
-
-Requests to run this sweep periodically route to
-`tools/github/sweep-schedules/SKILL.md`. That setup records recurring `--apply`
-authorization and defaults to every three hours; an ordinary manual invocation
-still requires `--apply`. Each scheduled run keeps the proposal table and
-verification, and never broadens the selected repository or archive scope.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -44,19 +36,18 @@ if wrong, but there is no reason not to show the list before touching it.
 ## Supported desktop path — prefer when available
 
 When Codex desktop exposes `list_threads`, `read_thread`, and
-`set_thread_title`, use them instead of the CLI index path below. This is the
-supported path for periodic runs while other chats are active. Discover current
+`set_thread_title`, use them instead of the CLI index path below. Discover current
 tool schemas before calling them. If the tools are unavailable, manual runs
-may use the guarded CLI fallback; scheduled runs skip it and report the blocker.
+may use the guarded CLI fallback. Unattended runs skip it and report the blocker.
 
 Enumerate both pinned and non-pinned Codex chats, increasing `list_threads`'s
 limit until all accessible non-pinned chats are covered. Exclude the invoking
 chat and ChatGPT-backed chats. Archives are excluded unless a manual run
 explicitly includes `--include-archived`; use `list_archived_threads` and its
-pagination in that case. Scheduled runs always exclude archives.
+pagination in that case. Unattended runs always exclude archives.
 Use each returned title verbatim as
 the old title; never use the retrieval summary as the title. Keep host ids.
-For scheduled runs, include only chats whose returned cwd belongs to the
+For unattended runs, include only chats whose returned cwd belongs to the
 selected repository or one of its worktrees; unknown project context is skipped.
 
 Use the returned cwd (including `read_thread`'s thread metadata) and explicitly

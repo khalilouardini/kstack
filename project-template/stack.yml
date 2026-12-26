@@ -11,8 +11,8 @@
 # review comment posted under the wrong identity is not fixable by a retry.
 #
 # `null` and "key absent" mean the same thing: not configured. Leaving a key
-# null is a supported state, not a broken one — it turns off the skills that
-# need it and leaves the rest working.
+# null disables features that require a value. Optional settings with documented
+# defaults use those defaults instead.
 
 stack: 2                 # config schema version. Bump only when the schema itself changes.
 project: <slug>          # REQUIRED. Short slug for this repo. Names the per-project
@@ -38,14 +38,6 @@ workspace_contract: null         # e.g. docs/product/tracker-contract.md
 # (tracker rules).
 # null → session-titles falls back to PR numbers only.
 issue_prefix: null               # e.g. ACME  → matches ACME-123
-
-# Local issue-graph viewer binding. Paths may be absolute or relative to the
-# consuming repo; use project-template/issue-graph.json as the format example.
-# A host-local binding saved under KSTACK_STATE/projects/<project>/issue-graph.json
-# also works, keeping machine-specific paths out of Git. No installation or
-# background synchronization is enabled by this block.
-issue_graph:
-  config: null
 
 # The commands this repo considers authoritative. Skills run YOUR commands and
 # never infer one from the file tree — an inferred gate that passes proves
@@ -157,6 +149,11 @@ role_appendix_dir: null          # e.g. .agents/appendices
 # null → spec asks once where to write, and does not guess a directory.
 spec_output_dir: null            # e.g. docs/product/specs
 
+# Where /triage writes proposals. Missing or null uses
+# `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`.
+# Set a repo-relative path to keep reports in the project, or an absolute path.
+triage_output_dir: null          # e.g. docs/triage
+
 # Which GitHub labels pr-label-sweep adds to open PRs, and when. Each rule names
 # one existing repo label; it fires when ANY of its matchers matches:
 #   linear_project — the linked issue's project (needs issue_prefix + tracker MCP)
@@ -172,13 +169,3 @@ pr_labels:
   #   paths: ["src/server/**"]
   # - label: MVP-2
   #   linear_project: ["Road to MVP-2"]
-
-# Missing/null rounds and concurrency use announced defaults, not host settings.
-wave:
-  selection_limit: 12  # explicit batch bound; independent of local test concurrency
-  execution_mode: legacy  # opt in to streaming only for the bounded pilot
-  worker_concurrency: 3  # active planners/ticket controllers, independent of batch size
-  test_concurrency: 1  # cooperative host-wide expensive local gate permits
-  max_review_rounds: 3  # three bounds unattended review; later rounds address fix interactions
-  review_concurrency: 1  # reviewer processes share one account quota window
-  contract_dir: null  # published graphs: required for shared-literal PRs; local graphs use the plan handoff

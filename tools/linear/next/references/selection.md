@@ -1,15 +1,12 @@
-# Shared selection assessment, version 2
+# Shared selection assessment
 
-Next, wave and dispatch use this contract for stage eligibility. The collector
-reads scope, tracker, graph and ownership evidence; the deterministic helper
-evaluates those observations and computes a batch. A passing helper result is
-not human approval, and cannot make an inaccurate observation true.
+`/next` and `/dispatch-implementation` read the scope contract, Linear issues and
+native blockers, active work and file scopes. The selector compares the cited
+observations. It cannot verify them or approve a plan.
 
-Resolve newer named owner decisions against older exclusions before declaring
-scope blocked. Keep the original acceptance. Related links are context, not native
-blockers. Graph ELIGIBLE at plan/build says nothing about plan approval or merge.
-Read full relevant scope sections, not only a matching citation line. Unknown
-evidence is UNKNOWN, never an invented dependency or a passing condition.
+Resolve newer owner decisions against older exclusions before declaring scope
+blocked. Read full relevant scope sections and keep the original acceptance.
+Count only blocking relations as Linear blockers. Mark missing evidence UNKNOWN.
 
 ## Collect once, explain every candidate
 
@@ -30,9 +27,9 @@ The JSON input contains:
   dependencies have been read; `snapshot_id` identifying the saved observations;
   `source_revision` (40-character installed skill commit), `command` (exact
   selection argument tokens), `main_sha`, `checked_at` (UTC observation time).
-- `requested`: positive N, default 3 for parallel and 1 for a named dispatch;
-  `limit`: consuming `wave.selection_limit`, default 12, positive integer. Above
-  the configured limit refuse with the value and key; never silently clamp to 5.
+- `requested`: positive integer up to the selector's `limit` (1–12, default 12).
+  Use 3 for bare `--parallel` and 1 for default mode or named dispatch.
+  This only limits recommendations.
   `search_budget`: optional deterministic search-node cap, default 100000, max
   1000000. At most 1000 candidates per assessed pool; a larger pool needs narrower
   explicit filters, never silent truncation. Output length is not pool size.
@@ -41,16 +38,13 @@ The JSON input contains:
   `priority` (lower preferred), `active_release` boolean, `file_scope` (concrete
   path array or null), `ownership: {state, source}` with state ACTIVE, INACTIVE or
   UNKNOWN. Active means verified branch/worktree/PR ownership, not assignee alone.
-- Each candidate's `checks` has all six keys `scope_plan`, `scope_build`, `native`,
-  `plan_graph`, `build_graph`, `foundation`. Each is `{state, source, detail}`,
-  where state is SATISFIED, UNSATISFIED or UNKNOWN. Cite original decisions and
-  exact graph reports, current native blocker evidence and required foundation
-  reachability. For a graph-exempt issue cite that exemption explicitly. Do not
-  infer missing native blockers from graph edges. `scope_plan` authorizes only
-  the proposed planning boundary; `scope_build` covers the exact implementation
-  acceptance. A bounded decision brief may be plan-authorized while build scope
-  remains unresolved. Foundation concerns do not prohibit read-only planning
-  unless a native/plan prerequisite also does.
+- Each candidate's `checks` must include `scope_plan`, `scope_build`, `native`
+  and `foundation`. Each is `{state, source, detail}`, where state is SATISFIED,
+  UNSATISFIED or UNKNOWN. Cite scope and current repository blockers for
+  planning and implementation separately. Verify every native Linear blocker
+  before planning. Verify any required foundation on the default branch before
+  recommending implementation. A narrower approved planning boundary can
+  permit mapping files while implementation prerequisites remain unresolved.
 - `external_overlaps`: per-candidate array of `{work, files, source}` naming
   external PRs/worktrees and exact paths, or empty after checking. Unknown external
   paths are a warning with empty `files` and a cited explanation in `source`.
@@ -88,29 +82,6 @@ unfilled counts, with the reason and search bound. Native or plan-blocked work
 cannot enter planning. Unknown files can be mapped by a bounded read-only planner
 when planning is authorized; dispatch still coordinates workspace/status writes.
 The planning queue is limited to N additional plans and never consumes build slots.
-Planning does not approve or implement the issue. A planning-only wave member
-needs fresh selection and plan approval before a later build.
-
-## Wave and compatibility
-
-New `/wave plan` invocations pass `selection_version: 2` and the full
-`selection_snapshot` above. Its pins, count, limit and command must match the
-invocation. A1 proposes workspace names only for the helper's selected and
-planning IDs; the runtime rejects changed membership, project or file scope.
-It verifies build graph admission for build tracks and plan graph admission for
-planning tracks. The Workflow sandbox embeds the same pure helper; tests compare
-the embedded source with `lib/selection.cjs` so the policies cannot silently drift.
-
-RUN_A version 2 stores separate `tracks`/`plans` and
-`planning_tracks`/`planning_plans`, plus the assessment and its input. Only the
-first pair can enter approval. A planning-only run returns PLANNING_ONLY with no
-build command. Even explicit IDs cannot promote a planning member. On build,
-recompute the saved selection and verify membership, then run existing fresh
-admission and plan checks. Legacy RUN_A records continue using their original
-membership; never reinterpret them as version 2. `selection_version: 1` exists
-only for legacy caller compatibility and fixture replay, not a new user flag.
-
-On Codex without Workflow, render both queues and capacity evidence but do not
-dispatch from wave. Direct next selection remains read-only. The launched
-batch handoff to `/orchestrate` keeps graph source flags and does not change
-wave's human approval checkpoints.
+A planning proposal grants no implementation authority. Recheck the issue
+and its prerequisites before any later implementation and obtain approval
+for the exact plan.

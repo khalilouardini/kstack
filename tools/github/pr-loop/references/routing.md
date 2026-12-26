@@ -240,7 +240,7 @@ start with `[P0]`–`[P3]` and a title; do not omit them from the summary.
 
 Reuse remains account + engine + exact SHA scoped. The helper never reports
 CLEAN; pr-loop still applies its durable finding ledger, bounded rounds,
-implementation and push guards, graph admission, current CI policy, and final
+implementation and push guards, current CI policy, and final
 head recheck even for ci.checks:none. Those controller steps remain prompt-level.
 Report route/provenance, actual reviewer engine and posting account separately,
 requested model/effort, review URL/ID/head, reuse and CLI status, and CI evidence.

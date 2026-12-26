@@ -1,6 +1,6 @@
 ---
 name: stack
-version: 0.12.0
+version: 0.13.0
 description: Router for the kstack skill suite — sends a request to the right skill across decide, build, review, land, and operate, and disambiguates the review and decide clusters. Use when asked to "route this", "which stack skill fits this?", "what should I use for this", or "/stack". Proactively suggest when a request matches a stack skill's purpose and the right one is not obvious. (kstack)
 ---
 
@@ -40,7 +40,7 @@ adapter, or read `roles/<role>.md` and follow it in-session.
 - "what should I work on next", "what's next", "pick my next ticket", "what's
   the highest-leverage thing right now", "what can I run in parallel across these
   projects" → invoke `/next` (preserve repeated `--project`, `--parallel` and
-  `--accept-overlap` and `--accept-graph-update` flags and their values)
+  `--accept-overlap` flags and their values)
 - "triage the backlog", "clean up the open PRs", "which branches can we
   delete", "what's still open and does it matter" → invoke `/triage`
   (default `prs`; preserve repeated `--project "<name-or-ID>"` and `--label`
@@ -61,16 +61,8 @@ adapter, or read `roles/<role>.md` and follow it in-session.
   `/linear-roadmap-create <brief|spec|plan> [--team <team>] [--dry-run]` →
   invoke `/linear-roadmap-create` (complete tracker structure aligned with scope
   and ADRs; evals on every ticket, duplicate search and verified writes)
-- "map this Linear project", "prepare an orchestration roadmap", "graph these
-  tickets", `/linear-roadmap <project|spec|prompt> [--publish]` → invoke `/linear-roadmap`
-  (local artifacts by default; preserve an explicit --publish for the graph PR;
-  tracker reads only; intake handles individual features and whole roadmap
-  creation uses `/linear-roadmap-create`)
 
 ### Build
-
-- "run one wave", "plan a Linear batch", "build the approved wave",
-  `/wave plan|build` → invoke `/wave`
 
 - "start this ticket", "tackle ISSUE-123", "dispatch this issue", "begin work
   on this Linear ticket" → invoke `/dispatch-implementation`
@@ -100,35 +92,25 @@ adapter, or read `roles/<role>.md` and follow it in-session.
   (`review_gate.scope` in `.agents/stack.yml`) → run that gate first, at
   `review_gate.skill_path`
 
-- "orchestrate this batch", "keep the PR loops going until everything merges",
-  "resume the launched batch" → invoke `/orchestrate` in the `/next` parent.
-  Use the verified launch record. Never expand to every open project PR.
+- "orchestrate this batch", "resume the launched batch" → invoke
+  `/orchestrate` in the Claude Desktop `/next` parent for an explicitly
+  authorized batch of two or three tickets. Verify the launch record and
+  merge authority. Never expand to every open project PR.
 
 ### Land
 
 - "land this", "commit and push", "open a PR", "ship it", "get this onto a
   branch" → invoke `/land`
 
-`/land` stops at the PR. Only `/orchestrate` owns the automatic batch merge
-after an authorized `/next` dispatch.
+`/land` stops at the PR. Selection and dispatch do not authorize merges.
 
 ### Operate
 
 - "update kstack", "reinstall kstack", "refresh the shared skills", "are the
   shared skills current everywhere" → invoke `/update-stack` (preserve
   `--check`; in established kstack context, "reinstall gstack" routes here).
-
-
-- "run session titles and PR labels periodically", "automate the sweeps",
-  "schedule these sweeps every few hours" → invoke `/sweep-schedules`
-  (takes precedence over either manual sweep route below)
-
 - "health check", "code quality", "how healthy is this codebase", "run all the
   checks", "quality score" → invoke `/health`
-- "launch the issue graph", "open the roadmap visualization", "refresh the
-  issue graph", `/issue-graph open|status|refresh [project]` → invoke
-  `/issue-graph` (renders the existing roadmap; changing its scope or dependencies
-  stays with `/linear-roadmap`)
 - "was this week fruitful", "engineering retro", "what did we ship", "how'd we
   do this sprint" → invoke `/delivery-retro`
 - "weekly delivery report", "Friday progress update", "how did we do against
@@ -206,7 +188,6 @@ One axis: **which direction the work is moving**.
 | Work already open, **backward** | "what do we do with everything still unfinished?" | `/triage` — PR-only by default; project/label filters, intent and review/CI/thread status; branches/worktrees on request; proposal only |
 | A decision already made, needing a record | "file it" | `/linear-feature-intake` — executes a verdict, never forms one |
 | A whole roadmap needing tracker records | "create an entire roadmap in Linear" | `/linear-roadmap-create` — complete structure, evals on every ticket and scope/ADR alignment; no execution permission |
-| A project needing an execution map | "graph these tickets" | `/linear-roadmap` — local typed roadmap and Mermaid; --publish explicitly opens/updates its graph PR; tracker reads only |
 
 Two properties worth preserving when you choose:
 
