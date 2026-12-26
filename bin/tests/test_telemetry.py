@@ -91,8 +91,29 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(report['with_findings_pct'], 50)
         self.assertEqual(report['unconfirmed_empty_ledgers'], 1)
         self.assertEqual(report['findings_per_pr'], dict(median=1.5, p75=3, max=3))
-        self.assertEqual(report['fix_heads_per_pr'], dict(median=2, p75=2, max=2))
+        self.assertEqual(report['fix_heads_per_pr'], dict(median=1, p75=2, max=2))
         self.assertEqual(report['signal']['findings'], 3)
+
+    def test_confirmed_empty_ledgers_count_as_zero_but_missing_ones_are_unknown(self):
+        for n in range(1, 6):
+            self.write(f'pr-loop/team-app-{n}.round-1.json', review())
+            if n < 5:
+                (self.loop / f'team-app-{n}').touch()
+        (self.loop / 'team-app-6').write_text(''.join(
+            f'{i:040x}\tsrc/a.py|fix {i}\n' for i in range(3)))
+        (self.loop / 'team-app-7').touch()
+        loop = self.report()['pr_loop']
+        self.assertEqual(loop['prs_reviewed'], 6)
+        self.assertEqual(loop['answered_prs'], 1)
+        self.assertEqual(loop['prs_with_ledger'], 5)
+        self.assertEqual(loop['unconfirmed_empty_ledgers'], 1)
+        self.assertEqual(loop['fix_heads_per_pr'], dict(median=0, p75=0, max=3))
+
+    def test_normalization_matches_ledger_for_separated_punctuation(self):
+        (self.loop / 'team-app-7').write_text(f'{HEAD}\tsrc/api.py|reject bare\n')
+        finding = dict(path='src/api.py', title='Reject bare --', priority=2)
+        self.write('pr-loop/team-app-7.round-1.json', review(findings=[finding]))
+        self.assertEqual(self.report()['pr_loop']['signal']['findings'], 1)
 
     def test_nearest_rank_and_distinct_answered_heads(self):
         for n in range(1, 5):
@@ -139,6 +160,64 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(result['severity'], dict(P0=1, P1=1, P2=0, P3=0))
         self.assertEqual(result['tracks_merged'], 0)
         self.assertIsNone(result['merged_within_two_pct'])
+
+    def test_duplicated_or_shorter_dispatch_copies_do_not_inflate_counts(self):
+        events = batch()
+        for directory, copy in [('partial', events[:4]), ('saved', events), ('copy', events)]:
+            self.write(f'orchestrate/{directory}/batch.json', copy)
+        report = self.report()
+        result = report['orchestrate']
+        self.assertEqual((result['batches'], result['tracks_started'], result['tracks_merged']), (1, 2, 1))
+        self.assertEqual((result['rounds'], result['repairs'], result['arbitrations']), (2, 1, 1))
+        self.assertEqual(result['signal']['findings'], 2)
+        self.assertIn('duplicate', str(report['warnings']))
+
+    def test_conflicting_copies_of_one_dispatch_are_excluded(self):
+        events = batch()
+        self.write('orchestrate/first/batch.json', events)
+        events[1]['digest'] = 'e' * 64
+        self.write('orchestrate/second/batch.json', events)
+        report = self.report()
+        self.assertIn('conflicting histories', str(report['warnings']))
+        self.assertEqual(report['orchestrate']['batches'], 0)
+        self.assertEqual(report['orchestrate']['rounds'], 0)
+
+    def test_dated_second_round_p2_acceptance_uses_explicit_receipts(self):
+        events = batch(started_at=START)
+        events[-4]['review']['status'] = 'FINDINGS'
+        events[-4]['review']['findings'][0]['priority'] = 2
+        events.insert(-3, dict(events[5], head=events[-4]['head'], review_id=2))
+        self.write('orchestrate/first/batch.json', events)
+        result = self.report('--days', '1', '--until', END)['orchestrate']
+        self.assertEqual(result['arbitrations'], 2)
+        self.assertEqual(result['accepted_with_followups'], 1)
+        self.assertEqual(result['severity']['P2'], 2)
+
+    def test_rounds_and_quick_merges_use_distinct_pr_heads_across_dispatches(self):
+        early = batch('TEAM/App')[:4]
+        early[0]['parent'] = 'another-parent'
+        self.write('orchestrate/first/batch.json', early)
+        self.write('orchestrate/second/batch.json', batch())
+        result = self.report()['orchestrate']
+        self.assertEqual((result['prs_reviewed'], result['rounds'], result['merged_within_two_pct']), (1, 2, 100))
+        self.assertEqual(result['severity']['P2'], 1)
+        for event in early[2:]:
+            event['head'] = 'f' * 40
+        early[-1]['review'].update(head='f' * 40, review_id=3)
+        self.write('orchestrate/first/batch.json', early)
+        result = self.report()['orchestrate']
+        self.assertEqual((result['prs_reviewed'], result['rounds'], result['merged_within_two_pct']), (1, 3, 0))
+        self.assertEqual(result['severity']['P2'], 2)
+
+    def test_changed_plan_supersedes_acceptance_even_at_the_same_head(self):
+        events = batch()
+        later = dict(events[-3])
+        del later['verdict']
+        events[-2:-2] = [dict(events[1], digest='c' * 64), events[-5], events[-4], later]
+        self.write('orchestrate/first/batch.json', events)
+        result = self.report()['orchestrate']
+        self.assertEqual(result['tracks_merged'], 1)
+        self.assertEqual(result['accepted_with_followups'], 0)
 
     def test_day_window_is_half_open_and_does_not_use_file_mtime(self):
         self.write('pr-loop/team-app-1.round1-checkpoint.json', review(submitted_at=START))

@@ -67,7 +67,7 @@ def instant(value):
 
 
 def finding_key(path, title):
-    return path, ' '.join(title.lower().split()).rstrip(string.punctuation)
+    return path, ' '.join(title.lower().split()).rstrip(string.punctuation).rstrip()
 
 
 def round_key(path, review):
@@ -93,12 +93,12 @@ class Scorecard:
         self.empty = set()
         self.reports = defaultdict(set)
         self.holds = Counter()
-        self.batches = self.started = self.merged = self.accepted = 0
+        self.batches = self.started = self.accepted = 0
+        self.merged = set()
         self.arbitrations = self.repairs = 0
-        self.rounds = Counter()
+        self.reviewed_heads = defaultdict(set)
         self.severity = Counter()
         self.batch_findings = []
-        self.quick_merges = 0
 
     def selected(self, project):
         return not self.project or project.lower() == self.project
@@ -151,23 +151,19 @@ class Scorecard:
             raise ValueError('contradictory review status')
         self.reports[key].update(rows)
 
-    def read_batch(self, events):
-        start = events[0]
-        if not self.selected(start['repo'].replace('/', '-')) or not self.in_window(start):
-            return
-        tracks = REPLAY(events)['tracks']
+    def read_batch(self, events, tracks):
+        repo = events[0]['repo'].casefold()
         self.batches += 1
         self.started += len(tracks)
-        seen, accepted = set(), set()
+        verdicts = {}
         for event in events:
             kind = event['event']
             if kind == 'review':
                 review = event['review']
-                key = (event['pr'], review['head'])
-                if key in seen:
+                heads = self.reviewed_heads[repo, event['pr']]
+                if review['head'] in heads:
                     continue
-                seen.add(key)
-                self.rounds[start['repo'], event['pr']] += 1
+                heads.add(review['head'])
                 for finding in review['findings']:
                     self.severity[finding['priority']] += 1
                     self.batch_findings.append((finding['path'], finding['title']))
@@ -175,12 +171,51 @@ class Scorecard:
                 self.arbitrations += 1
             elif kind == 'repair':
                 self.repairs += 1
-            elif kind == 'release' and event.get('verdict') == ACCEPTED:
-                accepted.add((event['pr'], event['head']))
+            elif kind == 'release':
+                # A refreshed plan can release the same head again. A later
+                # release without a verdict supersedes the earlier acceptance.
+                verdicts[event['issue']] = event.get('verdict')
             elif kind == 'merged':
-                self.merged += 1
-                self.quick_merges += tracks[event['issue']]['rounds'] <= 2
-                self.accepted += (event['pr'], event['head']) in accepted
+                key = (repo, event['pr'])
+                if key in self.merged:
+                    self.warnings['duplicate PR merges skipped'] += 1
+                    continue
+                self.merged.add(key)
+                self.accepted += verdicts[event['issue']] == ACCEPTED
+
+    def read_journals(self, directory):
+        # The same dispatch may have a backup or a shorter saved prefix.
+        # Validate before choosing a snapshot so a broken copy cannot hide a
+        # valid one. Never use filesystem times to resolve divergent histories.
+        snapshots = {}
+        conflicts = set()
+        for path in sorted(directory.glob('*/batch.json')):
+            if path.is_symlink() or path.parent.is_symlink():
+                continue
+            try:
+                events = json.loads(path.read_text(encoding='utf-8'))
+                start = events[0]
+                if not self.selected(start['repo'].replace('/', '-')) or not self.in_window(start):
+                    continue
+                tracks = REPLAY(events)['tracks']
+                key = json.dumps(start, sort_keys=True)
+                if key in snapshots:
+                    previous = snapshots[key][0]
+                    common = min(len(previous), len(events))
+                    if previous[:common] != events[:common]:
+                        conflicts.add(key)
+                        continue
+                    self.warnings['duplicate journal snapshots skipped'] += 1
+                    if len(events) <= len(previous):
+                        continue
+                snapshots[key] = events, tracks
+            except (ValueError, OSError, AttributeError, KeyError, TypeError, IndexError):
+                self.warnings['invalid or unreadable batch journals skipped'] += 1
+        for key, (events, tracks) in snapshots.items():
+            if key in conflicts:
+                self.warnings['dispatches with conflicting histories excluded'] += 1
+            else:
+                self.read_batch(events, tracks)
 
     def read(self, state):
         loop = state / 'pr-loop'
@@ -209,13 +244,7 @@ class Scorecard:
                     self.read_round(relative, json.loads(path.read_text(encoding='utf-8')))
             except (ValueError, OSError, AttributeError, KeyError, TypeError):
                 self.warnings['invalid or unreadable PR records skipped'] += 1
-        for path in sorted((state / 'orchestrate').glob('*/batch.json')):
-            if path.is_symlink() or path.parent.is_symlink():
-                continue
-            try:
-                self.read_batch(json.loads(path.read_text(encoding='utf-8')))
-            except (ValueError, OSError, AttributeError, KeyError, TypeError, IndexError):
-                self.warnings['invalid or unreadable batch journals skipped'] += 1
+        self.read_journals(state / 'orchestrate')
 
     def signal(self, findings):
         paths = Counter(bucket(path) for path, _ in findings)
@@ -233,16 +262,21 @@ class Scorecard:
             counts.append(len(rows))
             findings.extend((path, title) for _, path, title in rows)
         fix_heads = [len({row[0] for row in rows}) for rows in self.ledger.values()]
-        rounds = list(self.rounds.values())
+        confirmed_empty = (self.empty & self.reports.keys()) - self.ledger.keys()
+        fix_heads.extend([0] * len(confirmed_empty))
+        rounds = [len(heads) for heads in self.reviewed_heads.values()]
+        merged = len(self.merged)
+        quick_merges = sum(len(self.reviewed_heads[key]) <= 2 for key in self.merged)
         loop = dict(prs_reviewed=len(prs), with_findings_pct=percent(sum(map(bool, counts)), len(prs)),
                     findings_per_pr=distribution(counts), fix_heads_per_pr=distribution(fix_heads),
-                    answered_prs=len(fix_heads), unconfirmed_empty_ledgers=len(self.empty - prs),
+                    answered_prs=len(self.ledger), prs_with_ledger=len(fix_heads),
+                    unconfirmed_empty_ledgers=len(self.empty - prs),
                     ci_hold_phases=dict(sorted(self.holds.items())), signal=self.signal(findings))
-        batch = dict(batches=self.batches, tracks_started=self.started, tracks_merged=self.merged,
-                     merged_pct=percent(self.merged, self.started), prs_reviewed=len(rounds),
+        batch = dict(batches=self.batches, tracks_started=self.started, tracks_merged=merged,
+                     merged_pct=percent(merged, self.started), prs_reviewed=len(rounds),
                      rounds=sum(rounds), median=statistics.median(rounds) if rounds else None,
                      mean=round(statistics.mean(rounds), 2) if rounds else None,
-                     max=max(rounds, default=None), merged_within_two_pct=percent(self.quick_merges, self.merged),
+                     max=max(rounds, default=None), merged_within_two_pct=percent(quick_merges, merged),
                      severity={f'P{i}': self.severity[i] for i in range(4)}, arbitrations=self.arbitrations,
                      accepted_with_followups=self.accepted, repairs=self.repairs,
                      signal=self.signal(self.batch_findings))
@@ -268,7 +302,7 @@ def markdown(report):
           f"{display(loop['with_findings_pct'], '%')} with findings · "
           f"{loop['unconfirmed_empty_ledgers']} unconfirmed empty ledgers excluded |")
     for label, stats in [('Findings per PR', loop['findings_per_pr']),
-                         (f"Fix heads per answered PR (n={loop['answered_prs']})", loop['fix_heads_per_pr'])]:
+                         (f"Fix heads per reviewed PR with ledger (n={loop['prs_with_ledger']})", loop['fix_heads_per_pr'])]:
         print(f"| {label} | median {display(stats['median'])} · p75 {display(stats['p75'])} · "
               f"max {display(stats['max'])} |")
     phases = ' · '.join(f'{n} {phase}' for phase, n in loop['ci_hold_phases'].items())

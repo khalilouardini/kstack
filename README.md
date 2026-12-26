@@ -203,11 +203,17 @@ records (including ledgers) are excluded with a warning. File times are ignored.
 
 The loop counts PRs with answered ledger entries or saved review results.
 Empty ledgers alone cannot establish a review, so the finding rate can skew
-high. Findings are distinct by PR, head, path and normalized title. Fix heads
-are distinct answered ledger SHAs per responding PR, including prose replies.
-P75 uses nearest rank. Batch rounds count each reviewed head once. Arbitration
-and follow-up totals require explicit journal records. A repair revokes a
-release, while a saved CI phase alone cannot prove a rehold.
+high. Only saved results survive scratch cleanup and can supply dated loop
+evidence. Findings are distinct by PR, head, path and normalized title. Fix
+heads count distinct answered SHAs, including prose replies. A confirmed
+review with an empty ledger contributes zero. Missing ledgers are unknown.
+P75 uses nearest rank.
+
+Batch rounds count each reviewed head once per PR across selected dispatches.
+Copies with identical start records use the longest consistent journal.
+Conflicting histories are excluded with a warning. Arbitration and final
+acceptance require explicit journal records. A repair revokes a release.
+A saved CI phase alone cannot prove a rehold.
 
 Path buckets and paperwork matches are heuristics. Repeat `--keyword` to replace
 the default case-insensitive path and title substrings listed by `--help`.
