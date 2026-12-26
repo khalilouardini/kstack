@@ -192,6 +192,28 @@ nothing during selection. `/triage` uses the project union intersected with the 
 and writes a proposal with PR intent, current-head CI/review evidence, and
 merge lanes. Neither recommendation is merge authorization.
 
+### Inspect review churn
+
+Run [`bin/kstack-telemetry`](bin/kstack-telemetry) for a read-only local
+scorecard. Use `--json` for scripting, `--project owner-repo` for one repository
+and `--state-dir PATH` to override `${KSTACK_STATE:-$HOME/.kstack}`.
+`--days N` uses dated reports, CI snapshots and whole batches by start time,
+ending at the current time or an exclusive `--until` ISO timestamp. Undated
+records (including ledgers) are excluded with a warning. File times are ignored.
+
+The loop counts PRs with answered ledger entries or saved review results.
+Empty ledgers alone cannot establish a review, so the finding rate can skew
+high. Findings are distinct by PR, head, path and normalized title. Fix heads
+are distinct answered ledger SHAs per responding PR, including prose replies.
+P75 uses nearest rank. Batch rounds count each reviewed head once. Arbitration
+and follow-up totals require explicit journal records. A repair revokes a
+release, while a saved CI phase alone cannot prove a rehold.
+
+Path buckets and paperwork matches are heuristics. Repeat `--keyword` to replace
+the default case-insensitive path and title substrings listed by `--help`.
+The two sources overlap. Avoid adding their counts or treating them as delivery
+scores.
+
 ## What this stack refuses
 
 Inherited deliberately from the repo it was extracted from, which once carried
