@@ -56,13 +56,32 @@ class ReviewRegression(unittest.TestCase):
         second['findings'] = []
         return facts, primary, second
 
-    def test_clear_pair_and_single_antigravity_review(self):
-        facts, _, second = self.paired_reviews()
+    def test_clear_pair_and_either_default_reviewer_alone(self):
+        facts, primary, second = self.paired_reviews()
         self.assertTrue(review_status(facts)['merge_gate'])
         del facts['also_review_with']
-        facts['reviewer_engine'] = 'antigravity'
-        facts['reviews'][0]['nodes'] = [second]
         self.assertTrue(review_status(facts)['merge_gate'])
+        facts['reviews'][0]['nodes'] = [primary, dict(second, id=primary['id'])]
+        self.assertIn('incomplete review pair', review_status(facts)['holds'])
+        for engine, review in [('codex', primary), ('antigravity', second)]:
+            with self.subTest(engine=engine):
+                facts['reviews'][0]['nodes'] = [review]
+                result = review_status(facts)
+                self.assertEqual(result['review_ids'], {engine: review['id']})
+                self.assertTrue(result['merge_gate'])
+
+    def test_pinned_engine_requires_its_own_review_and_keeps_other_holds(self):
+        facts, primary, second = self.paired_reviews()
+        del facts['also_review_with']
+        facts['reviewer_pinned'] = True
+        facts['reviews'][0]['nodes'] = [second]
+        result = review_status(facts)
+        self.assertIn('missing pinned reviewer', result['holds'])
+        self.assertFalse(result['merge_gate'])
+        facts['reviewer_engine'] = 'antigravity'
+        self.assertTrue(review_status(facts)['merge_gate'])
+        facts['reviews'][0]['nodes'] = [dict(primary, findings=['P2']), second]
+        self.assertEqual(review_status(facts)['review_needed'], 'Yes · follow-up')
 
     def test_unflagged_resume_keeps_other_review_only_at_matching_head(self):
         facts, _, second = self.paired_reviews()

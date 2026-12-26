@@ -44,6 +44,9 @@ class RunnerTests(unittest.TestCase):
         state = dict(route=value, commits=[commit(engine)], pr=pr(),
                      reviews=[review(reviewer_engine, value['reviewer'])], skill=str(self.skill),
                      calls=[], mode=mode, reuse=reuse)
+        other, = rt.ENGINES - {value['implementer_engine'], reviewer_engine}
+        state.update(extra_cli='agy' if other == 'antigravity' else other,
+                     additional=review(other, value['reviewer'], id=124))
         if modify:
             modify(state)
         (self.root / 'state.json').write_text(json.dumps(state))
@@ -118,12 +121,79 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn('reviews', report)
         self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
 
-    def test_pair_combines_findings_and_keeps_per_engine_proofs(self):
+    def test_default_skips_signed_out_or_incompatible_agy(self):
+        for mode in ('unauthenticated', 'unsupported'):
+            result, report, state = self.invoke('Claude', extra=['--report-dir', str(self.root / mode)],
+                modify=lambda s: s.update(cli_modes={'agy': mode}))
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(report['engine'], 'codex')
+            self.assertIn('antigravity', report['unavailable_reviewers'])
+            self.assertFalse(any('-p' in c['args'] for c in state['calls']))
+            self.assertFalse(any(c['has_expected_token'] for c in state['calls'] if c['name'] == 'agy'))
+
+    def test_default_can_run_with_neon_alone(self):
+        (self.fake / 'codex').unlink()
+        result, report, state = self.invoke('Claude', modify=self.pair,
+            extra=['--fast', '--also-model', 'neon-pin', '--also-effort', 'medium'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((report['engine'], report['review_id'], report['status']),
+                         ('antigravity', 124, 'FINDINGS'))
+        self.assertIn('codex', report['unavailable_reviewers'])
+        launches = [c for c in state['calls'] if c['review_scratch']]
+        self.assertEqual([c['name'] for c in launches], ['agy'])
+        self.assertIn('neon-pin', launches[0]['args'])
+        self.assertNotIn('service_tier="fast"', launches[0]['args'])
+
+    def test_default_skips_signed_out_primary_without_using_implementer(self):
+        result, report, state = self.invoke('Claude', modify=lambda s: s.update(
+            cli_modes={'codex': 'unauthenticated'}))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['engine'], 'antigravity')
+        self.assertIn('codex login status', report['unavailable_reviewers']['codex'])
+        self.assertFalse(any(c['name'] == 'claude' or '-o' in c['args'] for c in state['calls']))
+
+    def test_default_reuses_one_existing_proof_from_either_engine_without_probes(self):
+        for engine in ('codex', 'antigravity'):
+            result, report, state = self.invoke('Claude', reuse=True,
+                modify=lambda s: s.update(reviews=[review(engine, 'review-bot')]),
+                extra=['--report-dir', str(self.root / engine)])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual((report['engine'], report['reused']), (engine, True))
+            self.assertTrue(all(c['name'] == 'gh' for c in state['calls']))
+
+    def test_single_reviewer_does_not_probe_second_cli(self):
+        result, report, state = self.invoke('Claude', extra=['--single-reviewer'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_default_followup_only_launches_one_even_with_both_installed(self):
+        def prior(state):
+            past = review('antigravity', 'review-bot', id=98, commit_id='b' * 40)
+            past['body'] = past['body'].replace(HEAD, past['commit_id'])
+            state['history'] = [past]
+        for missing in (False, True):
+            if missing:
+                (self.fake / 'codex').unlink()
+            result, report, state = self.invoke('Claude', modify=prior,
+                extra=['--report-dir', str(self.root / str(missing))])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(report['engine'], 'antigravity' if missing else 'codex')
+            self.assertEqual(len([c for c in state['calls'] if c['review_scratch']]), 1)
+
+    def test_auto_discovery_never_hides_a_failed_launch_or_changed_proof(self):
+        for mode in ('nonzero', 'primary-dismissed', 'moved-during-extra', 'wrong-report-id'):
+            result, report, state = self.invoke('Claude', extra=['--report-dir', str(self.root / mode)],
+                modify=lambda s: s.update(cli_modes={'agy': mode}))
+            self.assert_blocked(result, report)
+            self.assertEqual(report['completed_review'], 123)
+            self.assertEqual(report['failed_engine'], 'antigravity')
+
+    def test_default_pair_combines_findings_and_keeps_per_engine_proofs(self):
         def two(state):
             self.pair(state)
             state['reviews'] = [review('codex', 'review-bot', '1. **[P3] Check   BOUND.** — `a.py:2`')]
-        result, report, state = self.invoke('Claude', extra=['--fast', '--also-review-with', 'antigravity'],
-                                            modify=two)
+        result, report, state = self.invoke('Claude', extra=['--fast'], modify=two)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual((report['review_id'], report['status']), (123, 'FINDINGS'))
         self.assertEqual([(r['engine'], r['review_id'], r['status']) for r in report['reviews']],
@@ -182,9 +252,10 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn('reviews', report)
         self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
 
-    def test_extra_must_be_distinct_and_explicit(self):
+    def test_extra_must_be_distinct_and_compatible(self):
         for i, args in enumerate([['--also-review-with', 'claude'], ['--also-review-with', 'codex'],
                                   ['--also-review-with', 'antigravity'] * 2, ['--also-fast'],
+                                  ['--also-review-with', 'antigravity', '--single-reviewer'],
                                   ['--also-review-with', 'antigravity', '--also-fast']]):
             result, report, state = self.invoke('Claude',
                 extra=args + ['--report-dir', str(self.root / str(i))])
@@ -222,8 +293,7 @@ class RunnerTests(unittest.TestCase):
     def test_pair_is_not_tied_to_agy(self):
         def with_claude(state):
             state.update(extra_cli='claude', additional=review('claude', 'review-bot', id=124))
-        result, report, state = self.invoke('Antigravity', modify=with_claude,
-            extra=['--also-review-with', 'claude'])
+        result, report, state = self.invoke('Antigravity', modify=with_claude)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual([r['engine'] for r in report['reviews']], ['codex', 'claude'])
         self.assertEqual(report['status'], 'REVIEW_CLEAR')
@@ -337,7 +407,7 @@ class RunnerTests(unittest.TestCase):
         key = hashlib.sha256(value['reviewer'].casefold().encode()).hexdigest()
         slot = self.root / 'slots' / ('review-claude-' + key) / '0'
         result, report, _ = self.invoke(mode='check-slot',
-            extra=['--review-slots', '1', '--slot-state', str(self.root)],
+            extra=['--single-reviewer', '--review-slots', '1', '--slot-state', str(self.root)],
             modify=lambda s: s.update(slot_file=str(slot)))
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertGreaterEqual(report['timing']['slot_wait_seconds'], 0)
@@ -352,12 +422,24 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report['reused'])
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
 
+    def test_other_reviewer_submits_while_waiting(self):
+        for i, flags in enumerate([[], ['--single-reviewer']]):
+            result, report, state = self.invoke('Claude', mode='reuse-after-wait',
+                extra=flags + ['--review-slots', '1', '--slot-state', str(self.root),
+                               '--report-dir', str(self.root / f'wait-{i}')],
+                modify=lambda s: s.update(reviews=[review('antigravity', 'review-bot', id=125)]))
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertTrue(report['reused'])
+            self.assertEqual((report['engine'], report['review_id']), ('antigravity', 125))
+            self.assertFalse(any(c['review_scratch'] for c in state['calls']))
+
     def test_invalid_review_limit_never_launches(self):
         result, report, state = self.invoke(extra=['--review-slots', '0', '--slot-state', str(self.root)])
         self.assert_blocked(result, report)
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
 
     def test_slot_wait_expiry_is_retryable_and_does_not_launch(self):
+        (self.fake / 'agy').unlink()
         value = route('Codex')
         key = hashlib.sha256(value['reviewer'].casefold().encode()).hexdigest()
         slot = self.root / 'slots' / ('review-claude-' + key) / '0'
@@ -371,6 +453,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 75)
         self.assertEqual(report['status'], 'SLOT_WAIT_TIMEOUT')
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
+
+    def test_optional_slot_expiry_keeps_the_completed_review(self):
+        key = hashlib.sha256(b'review-bot').hexdigest()
+        slot = self.root / 'slots' / ('review-antigravity-' + key) / '0'
+        slot.parent.mkdir(parents=True)
+        with slot.open('a+') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result, report, state = self.invoke('Claude', extra=[
+                '--review-slots', '1', '--slot-state', str(self.root), '--slot-wait', '0'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['review_id'], 123)
+        self.assertIn('antigravity', report['unavailable_reviewers'])
+        self.assertFalse(any('-p' in c['args'] for c in state['calls']))
 
     def test_extra_slot_timeout_reports_completed_primary(self):
         key = hashlib.sha256(b'review-bot').hexdigest()
@@ -405,7 +500,8 @@ class RunnerTests(unittest.TestCase):
             self.assert_blocked(result, report)
             self.assertEqual(state['calls'], [])
 
-    def test_missing_cli(self):
+    def test_no_available_reviewer_blocks(self):
+        (self.fake / 'agy').unlink()
         (self.fake / 'claude').unlink()
         result, report, _ = self.invoke()
         self.assert_blocked(result, report)

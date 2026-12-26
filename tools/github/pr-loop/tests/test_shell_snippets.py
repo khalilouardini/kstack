@@ -230,21 +230,32 @@ class ModeDefaultTests(ShellCase):
                 self.assertIn(expected, result.stderr)
 
     @each_shell
-    def test_extra_arguments_are_per_invocation_and_first_round_only(self, argv):
-        for engine, expected in [('', ''), ('antigravity', '--also-review-with antigravity '
-                                 '--also-model neon-pin --also-effort high'),
-                                 ('claude', '--also-review-with claude --also-model sonnet --also-effort medium'),
-                                 ('codex', '--also-review-with codex --also-model astra-pin '
-                                  '--also-effort xhigh --also-fast')]:
-            script = assignments(ALSO_REVIEW_WITH=engine, FAST_MODE='auto',
+    def test_review_options_preserve_auto_discovery_and_per_engine_settings(self, argv):
+        neon = '--also-model neon-pin --also-effort high'
+        claude = '--also-model sonnet --also-effort medium'
+        codex = '--also-model astra-pin --also-effort xhigh --also-fast'
+        for settings, first, later in [
+            ({}, neon, '--single-reviewer ' + neon),
+            ({'IMPLEMENTER_ENGINE': 'antigravity'}, claude, '--single-reviewer ' + claude),
+            ({'REVIEWER_ENGINE': 'antigravity'}, codex, '--single-reviewer ' + codex),
+            ({'REVIEWER_PINNED': 'true'}, '', '--single-reviewer'),
+            ({'SINGLE_REVIEWER': 'true'}, '--single-reviewer ' + neon, '--single-reviewer ' + neon),
+            ({'ALSO_REVIEW_WITH': 'antigravity'}, '--also-review-with antigravity ' + neon,
+             '--single-reviewer ' + neon),
+            ({'ALSO_REVIEW_WITH': 'antigravity', 'REVIEWER_PINNED': 'true'},
+             '--also-review-with antigravity ' + neon, '--single-reviewer'),
+        ]:
+            values = dict(ALSO_REVIEW_WITH='', SINGLE_REVIEWER='false', FAST_MODE='auto',
+                REVIEWER_PINNED='false', REVIEWER_ENGINE='codex', IMPLEMENTER_ENGINE='claude',
                 ANTIGRAVITY_BASE_MODEL='neon-pin', ANTIGRAVITY_BASE_EFFORT='high',
                 CLAUDE_BASE_MODEL='sonnet', CLAUDE_BASE_EFFORT='medium',
                 CODEX_MODEL='astra-pin', CODEX_EFFORT='xhigh')
-            script += 'for N in 1 2; do\n' + fence('FIRST_REVIEW_ARGS=()')
-            script += 'printf "%s\\n" "${FIRST_REVIEW_ARGS[*]}"\ndone\n'
+            script = assignments(**dict(values, **settings)) + fence('OTHER_ENGINE="$ALSO_REVIEW_WITH"')
+            script += 'for N in 1 2; do\n' + fence('REVIEWER_ARGS=()')
+            script += 'printf "%s\\n" "${REVIEWER_ARGS[*]}"\ndone\n'
             result = subprocess.run([*argv, '-c', script], capture_output=True, text=True)
-            self.assertEqual((result.returncode, result.stdout.splitlines()), (0, [expected, '']),
-                             result.stderr)
+            self.assertEqual((result.returncode, result.stdout.splitlines()), (0, [first, later]),
+                             (settings, result.stderr))
 
     @each_shell
     def test_engine_specific_defaults_and_overrides(self, argv):

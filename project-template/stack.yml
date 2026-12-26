@@ -95,9 +95,11 @@ review_model:
 # Missing/null retains these defaults. With them, Antigravity and Claude
 # use identities.implementer, and Codex implementation swaps the two accounts.
 # Mixed provenance needs --implementation-engine. Human-only PRs also need
-# --any-author. Select the primary with --reviewer-engine. One is enough.
-# /pr-loop 123 --also-review-with antigravity adds Neon on the first head
-# for Claude work. Model settings alone never enable a second reviewer.
+# --any-author. By default the loop tries both independent engines on
+# the first head and requires one. Claude work gets Astra and Neon when
+# available. No agy setup is required. Later heads use one reviewer.
+# --single-reviewer caps launches at one. --reviewer-engine pins an engine.
+# --also-review-with requires both reviews on the first head.
 review_engines:
   reviewer: codex
   implementer: claude

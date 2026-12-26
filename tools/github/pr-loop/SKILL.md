@@ -11,17 +11,21 @@ description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, o
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--also-review-with codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--single-reviewer | --also-review-with codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
-**One independent reviewer is required.** The default needs no Antigravity
-installation for Claude or Codex work. To add a second reviewer on the first
-reviewed head, use `/pr-loop 123 --also-review-with antigravity`. With Claude
-implementing, that requests Codex (Astra) and Antigravity (Neon) by default.
-Use `--reviewer-engine` to choose the primary. Both reviewers must differ
-from each other and from the implementer. Reject repeated or empty options.
-Keep this choice local to the invocation. Later heads use the primary alone.
+**Try two independent reviewers on the first head. Require at least one.**
+For Claude work, `/pr-loop 123` uses Codex (Astra) and Antigravity (Neon)
+when both are ready. Either can review alone. For Codex work try Claude and
+Antigravity. For Antigravity work try Codex and Claude. The project mapping
+determines which reviewer goes first. Later heads use one available reviewer.
+Never review the implementation with its own engine.
+
+- `--single-reviewer` limits launches to one available reviewer.
+- `--reviewer-engine` alone requires the named reviewer and launches only it.
+- `--also-review-with` requires a second distinct engine on the first head.
+  Reject duplicate, empty, conflicting or self-review choices.
 
 Codex reviewers use Fast mode by default. Use `--no-fast` to use the host's
 configured service tier. Repositories with `ci.defer` configured defer CI by
@@ -158,6 +162,8 @@ DEFAULT_IMPLEMENTER="<identities.implementer>"
 DEFAULT_REVIEWER_ENGINE="<review_engines.reviewer, or codex>"
 DEFAULT_IMPLEMENTER_ENGINE="<review_engines.implementer, or claude>"
 ALSO_REVIEW_WITH="<--also-review-with value, or empty>"
+SINGLE_REVIEWER="<true iff --single-reviewer was passed>"
+REVIEWER_PINNED="<true iff --reviewer-engine was passed>"
 AUTHOR_ARGS=()  # append explicit --implementation-engine, --reviewer-engine and --any-author only
 REPO_ROOT=$(git rev-parse --show-toplevel)
 STACK_ROOT=$(cat "${KSTACK_STATE:-$HOME/.kstack}/stack-root")
@@ -248,7 +254,19 @@ CI_DEFER_CONFIGURED="<true iff ci.defer is present and non-null; otherwise false
 Set `FAST_MODE` and `DEFER_CI_MODE` to `on` for their positive flags, `off` for
 their negative flags, or `auto` when neither form is passed. Reject supplying
 both forms of either option. Resolve the modes using the pinned reviewer
-engine before preparing the deferred CI hold or launching a review:
+engine before preparing the deferred CI hold or launching a review.
+Keep the automatic candidate separate from any explicitly required reviewer.
+
+```bash
+OTHER_ENGINE="$ALSO_REVIEW_WITH"
+if [ -z "$OTHER_ENGINE" ] && [ "$REVIEWER_PINNED" != true ]; then
+  for candidate in codex claude antigravity; do
+    if [ "$candidate" != "$IMPLEMENTER_ENGINE" ] && [ "$candidate" != "$REVIEWER_ENGINE" ]; then
+      OTHER_ENGINE="$candidate"
+    fi
+  done
+fi
+```
 
 ```bash
 DEFER_CI=false
@@ -267,7 +285,7 @@ fi
 REVIEW_ARGS=()
 if [ "$REVIEWER_ENGINE" = codex ] && [ "$FAST_MODE" != off ]; then
   REVIEW_ARGS=(--fast)
-elif [ "$FAST_MODE" = on ] && [ "${ALSO_REVIEW_WITH:-}" != codex ]; then
+elif [ "$FAST_MODE" = on ] && [ "${OTHER_ENGINE:-}" != codex ]; then
   echo 'BLOCKED: --fast is Codex-only' >&2
   exit 2
 fi
@@ -334,8 +352,10 @@ GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json number,state,isDraft,headRe
 ```
 
 Require state OPEN, the canonical skill and verified credentials named by the
-route. Only a fresh review requires the reviewer CLI. Missing dependencies or
-permissions return BLOCKED.
+route. Let `run-review` check CLI availability after checking for reusable
+reviews. Never require a particular model login for automatic discovery.
+Report `unavailable_reviewers` when present. No verified independent review,
+a denied required operation or missing GitHub credentials means BLOCKED.
 
 The shared resolver enforces authorship independently of engine choice.
 Maintainer-opened PRs with Codex, Claude or Gemini/Antigravity attribution
@@ -547,8 +567,8 @@ if [ "$REVIEWER_ENGINE" = claude ] || [ "$REVIEWER_ENGINE" = antigravity ]; then
 fi
 ```
 
-Run the next block when the primary is Codex, or when `N=1` and the
-additional reviewer is Codex. A previous invocation may already have
+Run the next block when `REVIEWER_ENGINE` or `OTHER_ENGINE` is Codex.
+This keeps model settings intact when only the other engine is available. A previous invocation may already have
 submitted the first review. Preserve the primary's overrides separately.
 
 ```bash
@@ -595,20 +615,26 @@ Optional size thresholds count all files, including generated files and fixtures
 Risk triggers apply only to the first review. To request Astra on every round,
 pass `--model gpt-6.3-astra`. Pin effort separately with `--effort`.
 
-Build the extra arguments afresh each round. The runner also checks GitHub
-history, so restarting the invocation on a follow-up cannot launch a second
-reviewer. When neither reviewer is Codex skip the Codex block entirely.
+Build the reviewer options afresh each round. Pass model settings for the
+other candidate even on follow-ups so it can cover an unavailable primary.
+Only forward `--also-review-with` for an explicit pair. The runner checks
+GitHub history across invocation restarts.
 
 ```bash
-FIRST_REVIEW_ARGS=()
-if [ "$N" -eq 1 ] && [ -n "$ALSO_REVIEW_WITH" ]; then
-  FIRST_REVIEW_ARGS=(--also-review-with "$ALSO_REVIEW_WITH")
-  case "$ALSO_REVIEW_WITH" in
-    antigravity) FIRST_REVIEW_ARGS+=(--also-model "$ANTIGRAVITY_BASE_MODEL" --also-effort "$ANTIGRAVITY_BASE_EFFORT") ;;
-    claude) FIRST_REVIEW_ARGS+=(--also-model "$CLAUDE_BASE_MODEL" --also-effort "$CLAUDE_BASE_EFFORT") ;;
+REVIEWER_ARGS=()
+if [ "$N" -gt 1 ] || [ "$SINGLE_REVIEWER" = true ]; then
+  REVIEWER_ARGS+=(--single-reviewer)
+elif [ -n "$ALSO_REVIEW_WITH" ]; then
+  REVIEWER_ARGS+=(--also-review-with "$ALSO_REVIEW_WITH")
+fi
+if [ "$N" -eq 1 ] || [ "$REVIEWER_PINNED" != true ]; then
+  case "$OTHER_ENGINE" in
+    antigravity) REVIEWER_ARGS+=(--also-model "$ANTIGRAVITY_BASE_MODEL" --also-effort "$ANTIGRAVITY_BASE_EFFORT") ;;
+    claude) REVIEWER_ARGS+=(--also-model "$CLAUDE_BASE_MODEL" --also-effort "$CLAUDE_BASE_EFFORT") ;;
     codex)
-      FIRST_REVIEW_ARGS+=(--also-model "$CODEX_MODEL" --also-effort "$CODEX_EFFORT")
-      if [ "$FAST_MODE" != off ]; then FIRST_REVIEW_ARGS+=(--also-fast); fi ;;
+      REVIEWER_ARGS+=(--also-model "$CODEX_MODEL" --also-effort "$CODEX_EFFORT")
+      if [ "$FAST_MODE" != off ]; then REVIEWER_ARGS+=(--also-fast); fi ;;
+    "") ;;
     *) echo 'BLOCKED: unknown extra reviewer' >&2; exit 2 ;;
   esac
 fi
@@ -628,7 +654,9 @@ at the same head reads it through step 1 with no new paid review.
 **3. Read the findings.** Verify each review ID, engine and head in `reviews`
 when present. Use the combined top-level findings (summary plus inline) for
 one ledger pass, one round and one implementer pass. Preserve both sets of
-threads and links. A missing requested review or malformed evidence blocks.
+threads and links. One verified review suffices by default. A missing
+explicitly required review or malformed evidence blocks. Report the actual
+reviewing engines and any skipped CLI with its reason.
 If `completed_review` is present after failure, report that ID. Retry with
 the same options to reuse verified work at the same head. Apply
 the durable ledger below before responding. In orchestrated mode pause here

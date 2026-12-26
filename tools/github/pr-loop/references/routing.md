@@ -94,7 +94,7 @@ from project configuration, append `--implementation-engine codex --reviewer-eng
 to keep the swapped accounts while launching `agy`. To use Antigravity
 instead of Claude for that account by default, set
 `review_engines.implementer: antigravity`. Selecting the implementation
-engine as reviewer blocks. Never fall back to a different account or engine.
+engine as reviewer blocks. Never change accounts or replace an explicit pin.
 
 Use the returned reviewer/implementer accounts and engines for every credential,
 filter, label, reply and delivery check. Never reload the configured default
@@ -115,22 +115,37 @@ without reversal or engine inference. Report that automatic routing is unavailab
 Those fallbacks are forbidden in the full loop. Standalone review with missing
 roles blocks and names the missing key; an author exception does not invent accounts.
 
-## Optional second reviewer
+## First review and availability
 
-`/pr-loop 123` requests one independent reviewer. No Antigravity setup is
-needed for the default Claude and Codex pairing. For a Claude implementation,
-`/pr-loop 123 --also-review-with antigravity` adds Neon alongside the primary
-Codex reviewer. This flag goes to `run-review` only. `--reviewer-engine` still
-selects the primary for every round. Model configuration alone enables nothing.
+`/pr-loop 123` tries both independent engines automatically on the first
+unreviewed head. One verified submission is sufficient. For Claude work
+the default order is Codex (Astra), then Antigravity (Neon). If only Neon
+is ready, it can review alone. No Antigravity installation is required.
+Later heads use one available engine in the same preference order.
 
-The runner reads all submitted reviews by the resolved account. A matching
-engine label, marker and commit on another head suppress a **new** second
-launch. Existing proofs for this head remain visible on resume even without
-the flag. A retry on the first head can finish the missing review. A requested
-review that fails blocks the round. The default path never probes a second CLI.
+The runner reads every page of submitted reviews and comments first.
+A valid submission from either independent engine at the current head
+is reusable without probing either CLI. Always include both existing
+proofs when present. A verified review on another head limits new
+launches to one, including after an invocation restart.
+
+- `--single-reviewer` limits launches to one available independent engine.
+- `--reviewer-engine` alone pins one required engine for every round.
+- `--also-review-with` explicitly requires the named companion and primary
+  on the first reviewed head. It can complete a missing submission on retry.
+  Never pass this flag just because an engine is installed.
+
+In automatic mode a missing, incompatible or signed-out CLI, or an expired
+permit wait before launch, leaves the other engine eligible. Include the
+engine and reason from `unavailable_reviewers` in the report. If neither
+can run or be reused, stop. Any failed launch, denial of required tools,
+unverified submission, changed checkout or head movement still blocks.
+An explicit engine requirement cannot be skipped.
 
 The two engines run sequentially under the same verified reviewer login.
-Each uses its own route override, model, process, scratch, permit, private
+Recompute a companion or sole alternate's route with `--reviewer-engine`
+set to its actual engine. Preserve the primary route and original account
+mappings for the controller. Each engine uses its own model, process, scratch, permit, private
 report and GitHub review ID. Both must differ from the implementation engine.
 For a pair, `reviews` holds both proofs and `review_id` identifies the primary
 for the parent journal. The combined `findings` keeps the highest severity per
@@ -181,15 +196,16 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
   --repo-root "$REPO_ROOT" --owner-repo "$OWNER_REPO" --pr "$PR" --head "$HEAD" \
   --route "$SCRATCH/route.json" \
   --skill "$REVIEW_SKILL" --model "$MODEL" --effort "$EFFORT" \
-  --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${FIRST_REVIEW_ARGS[@]}" \
+  --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${REVIEWER_ARGS[@]}" \
   > "$SCRATCH/round-$N.json"
 ```
 
 REVIEW_SKILL is the readable canonical absolute review-claude-pr/SKILL.md path,
 not a generated pointer. `REVIEW_ARGS` contains `--fast` for Codex unless the
-invocation includes `--no-fast`. The loop sets `FIRST_REVIEW_ARGS` to an empty
-array by default. On opt-in, pass `--also-review-with`, `--also-model`,
-`--also-effort` and, for a second Codex reviewer using Fast mode, `--also-fast`.
+invocation includes `--no-fast`. `REVIEWER_ARGS` supplies the other engine’s
+`--also-model` and `--also-effort` and, for Codex with Fast mode, `--also-fast`.
+These settings never require a pair. Only an explicit `--also-review-with`
+does so. The loop passes `--single-reviewer` on subsequent rounds.
 Use a new report directory outside the consuming repository. Check exit status
 and parse JSON: FINDINGS or REVIEW_CLEAR is review evidence, **never CLEAN**.
 A nonzero status, invalid JSON or missing result blocks. Keep reports private;
@@ -237,7 +253,8 @@ For GPT-6.3 Astra with ChatGPT sign-in, OpenAI
 The CLI flags were tested with Claude Code 2.1.290 and codex-cli 0.160.1. Claude
 uses `--print --output-format json --permission-prompts none --model ... --effort
 ...`, after `claude auth status` reports loggedIn. Exact-head reuse does not need a
-model login or installed model CLI, only verified GitHub evidence. Codex uses `exec -C ... -o ...
+model login or installed model CLI, only verified GitHub evidence. The runner checks `codex login status` before
+a new Codex review. Codex uses `exec -C ... -o ...
 -m ... -c model_reasoning_effort=...`, with the existing optional fast settings.
 
 For Antigravity the runner checks `agy --help`, `agy --version` and
@@ -250,12 +267,12 @@ exit 0, `status: SUCCESS` and the review JSON inside `response`. Headless
 permission denials can leave the CLI exit code at zero. An empty `response`
 with `denied_actions` blocks the round with a permission diagnostic. Required operations
 remain mandatory under the prompt-level contract and the runner independently
-checks the posted GitHub review. Missing CLI, auth, flags or evidence blocks.
+checks the posted GitHub review. A missing submission after launch blocks.
 
 Each CLI uses its own configured permissions; the controller's successful shell
 calls do not prove the child has the same access. No sandbox bypass, auto-approval
-permission mode, or fallback engine is selected. A denied required operation or unavailable required
-flag means BLOCKED; establish permissions through the normal host flow before retrying.
+permission mode or account switch is selected. A denied required operation
+means BLOCKED. Establish permissions through the normal host flow before retrying.
 A denied optional runtime probe (any other check: a browser, a GUI app, Computer Use,
 `ps`) is named in the review instead and does not block it (review-claude-pr §2);
 the runner still blocks a Claude round whose JSON envelope records any denial.

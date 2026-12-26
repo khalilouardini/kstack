@@ -126,15 +126,15 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Read-only local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI |
 | [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves with a durable finding ledger and a default cap of two rounds |
 
-The implementation session keeps fixes. By default Codex reviews Claude and
-Antigravity work, and Claude reviews Codex work. Use
-[`--reviewer-engine antigravity`](tools/github/pr-loop/references/routing.md)
-to have `agy` review Codex or Claude work under the resolved GitHub account.
+**The first review tries two engines. One is enough.** Run `/pr-loop 123`
+without flags. For Claude work, Codex (Astra) and Antigravity (Neon) both
+review when available. If either CLI is missing or signed out, the other
+reviews alone. Two reviews count as one round. Follow-ups use one reviewer.
 
-**One reviewer is required.** Claude and Codex users can run `/pr-loop 123`
-without Antigravity. On Claude work, `/pr-loop 123 --also-review-with antigravity`
-requests Astra and Neon on the first head. Both reviews count as one round.
-Follow-ups use only the primary reviewer.
+The implementation session keeps fixes. Use `--single-reviewer` to limit
+launches to one or [pin a reviewer](tools/github/pr-loop/references/routing.md)
+with `--reviewer-engine`. An explicit `--also-review-with antigravity` requires
+both reviews on the first head.
 
 Batch merges use the verified maintainer account. The loop requires configured
 CI checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`

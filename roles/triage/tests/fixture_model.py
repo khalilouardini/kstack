@@ -93,10 +93,11 @@ def review_status(facts):
             if not conversation:
                 submitted[engine] = review
     review_ids = {name: item.get('id') for name, item in submitted.items()}
-    paired = extra is not None or any(name != primary for name in submitted)
+    paired = extra is not None or len(submitted) > 1
     incomplete_pair = paired and (
         len(set(review_ids.values())) != 2 or not all(review_ids.values()))
-    unknown_qualification |= incomplete_pair
+    missing_primary = facts.get('reviewer_pinned', False) and primary not in submitted
+    unknown_qualification |= incomplete_pair or missing_primary
     agents = facts.get('agent_accounts', [reviewer])
     human_reviews = {
         review['author']: review for review in reviews
@@ -167,6 +168,8 @@ def review_status(facts):
         holds.append('no current review evidence')
     if incomplete_pair:
         holds.append('incomplete review pair')
+    if missing_primary:
+        holds.append('missing pinned reviewer')
     if current_blocking_review:
         holds.append('current findings')
     if earlier_findings:

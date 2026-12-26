@@ -7,7 +7,8 @@ The executable fake CLIs record argv/cwd/token binding and simulate GitHub's
 paginated REST responses. Tests cover Codex, Claude and Antigravity routes,
 including `agy login --status`, its headless result envelope, provenance and explicit
 author exceptions, host-marker mismatch/absence/ambiguity and no delegation,
-per-engine flags, single review without `agy`, first-head pairs, partial retries,
+per-engine flags, automatic first-head pairs, either reviewer alone, unavailable
+CLIs, explicit pins, single-reviewer mode, partial retries,
 cross-engine reuse guards, paired evidence and follow-ups,
 closed stdin, matching submitted review and inline evidence, reuse, missing
 CLI/auth, bad credentials, unsupported flags, nonzero/denied/malformed outputs,

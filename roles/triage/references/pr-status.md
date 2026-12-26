@@ -176,19 +176,22 @@ readiness check. Either review path can provide clearance on the current head,
 subject to the applicable review holds.
 
 - **Agent review.** Use the shared routing contract to resolve the independent
-  reviewer account and engine from complete PR commit evidence. Apply explicit
-  routing options from a verified, attributable loop report for this head.
+  reviewer account and eligible engines from complete PR commit evidence.
+  Apply explicit routing options from a verified, attributable loop report for this head.
   Mark unverifiable routes unknown.
   Require a submitted `COMMENTED` or `CHANGES_REQUESTED` review by that account
   with one matching engine attribution, one exact full-SHA marker
   (`codex-review`, `claude-review` or `antigravity-review`) and matching review
-  commit OID. One reviewer is the default. A verified `--also-review-with`
-  request applies only to the first reviewed head. Require two distinct
-  submitted review IDs on that head, one per independent engine. If either
-  is missing, retain an evidence hold even with human approval. Always
-  include an existing second submission that meets the routing contract for
-  this account and head, even on a resume without the flag. Blocking findings
-  or requested changes from either reviewer need follow-up.
+  commit OID. The default loop tries both independent engines on the first
+  reviewed head and one on follow-up heads. Either engine's verified review
+  alone suffices. `--single-reviewer` skips the second launch.
+  `--reviewer-engine` alone selects one engine and requires its review.
+  `--also-review-with` requires both engines on the first reviewed head only.
+  If an explicitly required submission is missing, retain an evidence hold
+  even with human approval.
+  In every mode, including resumes, count both qualifying submissions for
+  this account and head when present. Require distinct review IDs for a pair.
+  Blocking findings or requested changes from either reviewer need follow-up.
 - **Human review.** Accept each eligible reviewer's latest decisive submitted review
   (`APPROVED` or `CHANGES_REQUESTED`) by a human other than the PR author and
   the configured agent accounts, at the exact current commit OID. Verify the

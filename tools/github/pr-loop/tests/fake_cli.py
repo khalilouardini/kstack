@@ -18,7 +18,7 @@ s['calls'].append({'name': name, 'args': args, 'cwd': os.getcwd(),
                                     if key in os.environ},
                    'review_scratch': os.environ.get('REVIEW_SCRATCH')})
 state_path.write_text(json.dumps(s))
-mode = s.get('mode', '')
+mode = s.get('cli_modes', {}).get(name, s.get('mode', ''))
 # Real CLIs: codex exec ends its stderr header with this line; claude --print's JSON
 # envelope carries session_id.
 SESSION = '01a1d23a-9629-7140-ba62-31b523963ec6'
@@ -89,7 +89,7 @@ if '--version' in args:
     sys.exit(0)
 if args == ['auth', 'status']:
     emit({'loggedIn': mode != 'unauthenticated'})
-if name == 'agy' and args == ['login', '--status']:
+if (name, args) in [('agy', ['login', '--status']), ('codex', ['login', 'status'])]:
     sys.exit(1 if mode == 'unauthenticated' else 0)
 if mode == 'nonzero':
     print('fixture-secret', file=sys.stderr)
@@ -114,6 +114,8 @@ review_id = 123
 if name == s.get('extra_cli'):
     assert 'requested_reviewer' in args[-1]
     review_id = s['additional']['id']
+    if not s.get('posted') and not s.get('reuse'):
+        s['reviews'] = []  # primary was unavailable
     s['reviews'].append(s['additional'])
     if mode == 'primary-dismissed':
         s['reviews'][0]['state'] = 'DISMISSED'
