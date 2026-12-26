@@ -3,10 +3,49 @@
 This contract applies to next, wave plan/build, dispatch-implementation, land,
 review-comments, pr-loop and investigate before implementation edits. Project-local
 execution skills must use it too. Read-only investigation/review and project-less
-work remain exempt. Coverage is a project-wide maintenance warning. Execution
+work remain exempt, and so is a repository that keeps no graph, as defined below.
+Coverage is a project-wide maintenance warning. Execution
 eligibility belongs to selected work and its relevant dependency closure.
 Enforcement is prompt-level except the deterministic helpers and wave's checks
 of caller evidence; there is no global hook.
+
+## Repositories without a graph
+
+A repository that keeps no graph has nothing here to audit. Decide that from the
+repository that owns the project, at the exact SHA of freshly fetched `main`:
+
+```text
+git -C <owner-root> ls-tree --full-tree --name-only <fresh-main-sha> -- orchestration ORCHESTRATION.md
+```
+
+| Result | Meaning |
+|---|---|
+| Exit 0, no output | No graph. The exemption applies. |
+| Exit 0, any output | A graph exists, indexed or legacy. This whole contract applies, including when `orchestration/` has lost its index. |
+| Nonzero exit, failed fetch or ambiguous ownership | UNKNOWN. Never read it as an absent graph. |
+
+Under the exemption, the skills that follow this contract skip coverage, candidate
+admission, local reconciliation and graph publication. Their own summaries of
+those steps do not apply either. Report `no graph on main at <sha>` once, in place
+of the coverage counts.
+
+Nothing else is waived. Verified scope and its original owner decision, native
+Linear blockers, prose prerequisites, acceptance and human-review conditions, plan
+and merge approvals, independence and release gates still hold, read from Linear,
+the scope contract and the repository. UNKNOWN evidence there still blocks the
+affected work.
+
+- The check reads `main`. A PR that deletes the graph stays under this contract
+  until the deletion is merged.
+- An explicit `--local-graph` or `--accept-graph-update` selects a graph, and its
+  procedure below then applies in full.
+- A project view left elsewhere, such as under `docs/`, is a rendering and not a
+  graph. Name it in the report. A repository whose only graph is such a view adds
+  a root `ORCHESTRATION.md` that links it to stay under this contract.
+- `/wave` is not exempt. Its Workflow refuses a project ticket with no graph
+  coverage and admission evidence.
+
+The command's result is deterministic; acting on it is prompt-level.
 
 ## Fresh baseline and project coverage
 

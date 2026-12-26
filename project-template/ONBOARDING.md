@@ -256,6 +256,9 @@ path below validates its local source and retains the original authorizations.
 An explicit --accept-graph-update uses a validated reviewed pending graph for one
 invocation; build requires the flag again.
 Legacy graphs still need cited closure audits and reviewed mapping repairs.
+A repository with neither `orchestration/` nor a root `ORCHESTRATION.md` on main
+keeps no graph and skips these graph steps, except in `/wave`; scope, Linear
+blockers and approvals still apply.
 See the [canonical publication-gate contract](../tools/linear/linear-roadmap/references/publication-gate.md)
 in the physical kstack checkout for the exact reconciliation and pending-PR rules.
 
