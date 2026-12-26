@@ -52,6 +52,11 @@ from these per-invocation choices. Parse JSON,
 never source/eval it. Any failed read or resolver error is BLOCKED, not a default
 route. The commit count must match REST PR metadata and contain its exact head.
 
+For older callers of `bin/resolve-route`, the paired Claude/Codex flags
+`--reviewer-engine X --implementer-engine Y` still map accounts when
+`--default-reviewer-engine` is absent. Pass the default mapping explicitly
+when combining account flags with a per-invocation reviewer override.
+
 Evidence, in order:
 
 1. Complete PR commits: configured account authors map through review_engines;
@@ -272,7 +277,8 @@ Submit with `commit_id` explicitly set to the reviewed head. Re-read the head
 immediately before posting and afterward; drift never certifies the new head.
 
 Only submitted COMMENTED or CHANGES_REQUESTED reviews by the resolved account,
-with matching engine marker, attribution and commit_id, count. PENDING,
+with one matching engine marker, one attribution and the same commit_id, count.
+Ambiguous attribution blocks reuse and never contributes to the prior count. PENDING,
 DISMISSED, APPROVED, other accounts/engines, stale heads and conversation comments
 do not. Paginate every connection. Choose the latest qualifying review and read
 its inline findings too. A marker alone, missing verdict, malformed findings,

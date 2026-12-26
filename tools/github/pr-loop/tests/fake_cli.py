@@ -47,7 +47,7 @@ if name == 'git':
     if args[0] == 'rev-parse':
         reads = sum(c['name'] == 'git' and c['args'][0] == 'rev-parse' for c in s['calls'])
         print(('b' if mode == 'checkout-moved-before-review' and reads > 1 else 'a') * 40)
-    elif mode == 'edited' and s.get('posted'):
+    elif (mode == 'edited' or s.get('mutates')) and s.get('posted'):
         print(' M implementation.py')
     sys.exit(0)
 if name == 'gh':

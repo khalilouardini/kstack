@@ -112,6 +112,21 @@ class RoutingTests(unittest.TestCase):
             with self.assertRaises(rt.Blocked):
                 rt.invoking_host({marker: '1', 'ANTIGRAVITY_CONVERSATION_ID': 'id'})
 
+    def test_legacy_two_flag_mapping_preserves_both_directions(self):
+        script = Path(__file__).resolve().parents[1] / 'bin/resolve-route'
+        with tempfile.TemporaryDirectory() as directory:
+            pull, commits = Path(directory) / 'pr', Path(directory) / 'commits'
+            pull.write_text(json.dumps(pr()))
+            for mapping in [('codex', 'claude'), ('claude', 'codex')]:
+                for engine in mapping:
+                    commits.write_text(json.dumps([commit(engine)]))
+                    argv = [sys.executable, str(script), '--pr-json', str(pull),
+                            '--commits-json', str(commits), '--maintainer', 'human',
+                            '--reviewer', 'review-bot', '--implementer', 'build-bot',
+                            '--reviewer-engine', mapping[0], '--implementer-engine', mapping[1]]
+                    self.assertEqual(json.loads(subprocess.check_output(argv)),
+                                     route(engine, reviewer_engine=mapping[0], implementer_engine=mapping[1]))
+
     def test_maintainer_opened_both_directions(self):
         for engine, account, reviewer_engine in [('Codex', 'build-bot', 'claude'),
                                                  ('Claude', 'review-bot', 'codex')]:
@@ -238,6 +253,16 @@ class RoutingTests(unittest.TestCase):
 class EvidenceTests(unittest.TestCase):
     def check(self, reviews, comments=None):
         return rt.review_evidence(reviews, comments or [], 'build-bot', 'claude', HEAD)
+
+    def test_dual_attribution_cannot_prove_two_reviewer_engines(self):
+        label = '**Review performed by Antigravity.**'
+        marker = f'<!-- antigravity-review head:{HEAD} -->'
+        for addition in [label, marker, label + '\n' + marker]:
+            ambiguous = review(body='No findings.\n' + addition)
+            with self.assertRaisesRegex(rt.Blocked, 'attribution'):
+                self.check([ambiguous])
+            for engine in ('claude', 'antigravity'):
+                self.assertEqual(rt.prior_review_count([ambiguous], 'build-bot', engine), 0)
 
     def test_all_engines_and_pagination(self):
         for engine, account in [('claude', 'build-bot'), ('codex', 'review-bot'), ('antigravity', 'build-bot')]:

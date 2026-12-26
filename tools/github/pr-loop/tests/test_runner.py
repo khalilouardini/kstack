@@ -515,21 +515,34 @@ class RunnerTests(unittest.TestCase):
                 captured = (report_dir / 'report.txt').read_text()
                 self.assertNotIn('fixture-secret', captured + result.stdout + result.stderr)
 
-    def test_escaped_credentials_are_redacted_after_decoding_for_both_engines(self):
-        for implementation in ('Codex', 'Claude'):
-            with self.subTest(implementation=implementation):
-                report_dir = self.root / ('reports-escaped-' + implementation)
+    def test_escaped_credentials_redacted_in_saved_and_printed_reports(self):
+        for reviewer, field in [('claude', 'result'), ('codex', None), ('antigravity', 'response')]:
+            with self.subTest(reviewer=reviewer):
+                report_dir = self.root / ('reports-escaped-' + reviewer)
                 result, report, state = self.invoke(
-                    implementation, mode='structured-blocked-escaped',
+                    'Claude' if reviewer == 'codex' else 'Codex', requested_reviewer=reviewer,
+                    mode='structured-blocked-escaped',
                     extra=['--report-dir', str(report_dir)])
                 self.assert_blocked(result, report)
                 self.assertIn('gh api user', report['reason'])
                 self.assertIn('network access denied for [REDACTED]', report['reason'])
                 self.assertFalse(state['posted'])
                 self.assertNotIn('submitted_review', report)
-                captured = (report_dir / 'report.txt').read_text()
-                self.assertIn('\\u002d', captured)
-                self.assertNotIn('fixture-secret', captured + result.stdout + result.stderr)
+                for name in (['report.txt', 'reviewer.stdout.txt'] if field else ['report.txt']):
+                    captured = json.loads((report_dir / name).read_text())
+                    decoded = json.loads(captured[field]) if field else captured
+                    self.assertEqual(decoded['reason'], 'network access denied for [REDACTED]')
+
+    def test_failure_does_not_hide_reviewer_mutation_or_suggest_reuse(self):
+        for mode in ('posted-then-crash', 'malformed', 'error-envelope'):
+            with self.subTest(mode=mode):
+                result, report, _ = self.invoke(
+                    requested_reviewer='antigravity', mode=mode, modify=lambda s: s.update(mutates=True),
+                    extra=['--report-dir', str(self.root / mode)])
+                self.assert_blocked(result, report)
+                self.assertIn('changed implementation state', report['reason'])
+                self.assertNotIn('reuses', report['reason'])
+                self.assertIn('reviewer_scratch', report)
 
     def test_invalid_blocked_details_remain_generic_for_both_engines(self):
         invalid = [

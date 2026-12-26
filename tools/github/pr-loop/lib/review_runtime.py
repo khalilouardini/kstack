@@ -144,6 +144,13 @@ def controller(route, delegated=False, environ=None):
     return host
 
 
+def attributed(body, engine, head):
+    """The same login may post for different engines, never on one review."""
+    markers = re.findall(r'<!-- ([\w-]+)-review head:([0-9a-f]{40}) -->', body)
+    labels = re.findall(r'\*\*Review performed by ([^*\n]+?)\.\*\*', body)
+    return markers == [(engine, head)] and labels == [engine.title()]
+
+
 def review_evidence(reviews, comments, reviewer, engine, head):
     """Return verified findings or None. Never interpret missing prose as clean."""
     marker = f'<!-- {engine}-review head:{head} -->'
@@ -155,9 +162,8 @@ def review_evidence(reviews, comments, reviewer, engine, head):
         return None
     review = max(candidates, key=lambda r: r['id'])
     body = review.get('body', '')
-    label = engine.title()
     if (review.get('commit_id') != head or not review.get('submitted_at')
-            or f'**Review performed by {label}.**' not in body):
+            or not attributed(body, engine, head)):
         raise Blocked('review has wrong commit, missing submission, or false engine attribution')
     findings = []
     section = re.search(r'^### Findings\s*\n(.*?)(?=^### |\Z)', body, re.M | re.S)
@@ -195,17 +201,13 @@ def prior_review_count(reviews, reviewer, engine):
     """Count submitted reviews with matching account, engine and commit marker."""
     if engine not in ENGINES:
         raise Blocked('invalid reviewer engine')
-    marker = re.compile(rf'<!-- {engine}-review head:([0-9a-f]{{40}}) -->')
-    label = engine.title()
     count = 0
     for review in pages(reviews):
         body = review.get('body') or ''
-        match = marker.search(body)
         if ((review.get('user') or {}).get('login', '').casefold() == reviewer.casefold()
                 and review.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
-                and review.get('submitted_at') and match
-                and review.get('commit_id') == match[1]
-                and f'**Review performed by {label}.**' in body):
+                and review.get('submitted_at')
+                and attributed(body, engine, review.get('commit_id'))):
             count += 1
     return count
 
@@ -341,6 +343,17 @@ def reviewer_session(engine, stdout, stderr, environ=None):
     return dict(engine=engine, id=session, log=logs[0] if logs else None)
 
 
+def redact(text, secret):
+    """Match a GitHub token in plain text, JSON or a JSON-encoded response."""
+    text = text.replace(secret, '[REDACTED]')
+    if r'\u' not in text:
+        return text
+    # Each token character may independently be escaped. Match the encoded
+    # form in place to preserve non-JSON log lines and the outer envelope.
+    pattern = ''.join(r'(?:' + re.escape(c) + r'|\\{1,2}u(?i:%04x))' % ord(c) for c in secret)
+    return re.sub(pattern, '[REDACTED]', text)
+
+
 def launch(argv, *, engine, cwd, env, timeout, pass_fds, report_dir, secret):
     """Run the paid reviewer. Its redacted streams go to the private report
     directory, never to this runner's output; the session pointer goes to both."""
@@ -349,7 +362,7 @@ def launch(argv, *, engine, cwd, env, timeout, pass_fds, report_dir, secret):
         for name, text in (('stdout', stdout), ('stderr', stderr)):
             if isinstance(text, bytes):
                 text = text.decode('utf-8', 'replace')
-            streams[name] = (text or '').replace(secret, '[REDACTED]')
+            streams[name] = redact(text or '', secret)
             filename = f'reviewer.{name}.txt'
             try:
                 with (report_dir / filename).open('x', encoding='utf-8') as stream:
@@ -361,7 +374,7 @@ def launch(argv, *, engine, cwd, env, timeout, pass_fds, report_dir, secret):
 
     try:
         result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=timeout,
+                                capture_output=True, text=True, errors='replace', timeout=timeout,
                                 pass_fds=pass_fds)
     except subprocess.TimeoutExpired as exc:
         raise Blocked(f'{argv[0]} timed out; no verified review',
@@ -568,8 +581,15 @@ def review_round(args, scratch, detail):
               'BLOCKED, required_operation and reason naming the actual failed operation '
               'and sanitized observed error. Never include credentials.')
     argv = command(engine, repo, args.model, args.effort, prompt, report, args.fast)
-    before = (run(['git', 'rev-parse', 'HEAD'], cwd=repo),
-              run(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=repo))
+    def checkout():
+        return (run(['git', 'rev-parse', 'HEAD'], cwd=repo),
+                run(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=repo))
+
+    def verify_checkout():
+        if checkout() != before:
+            raise Blocked('reviewer changed implementation state; preserve it for inspection')
+
+    before = checkout()
     if before[0].strip() != args.head or any(
             line and not line.startswith('?? ') for line in before[1].splitlines()):
         raise Blocked('review checkout must be clean at the exact PR head')
@@ -595,9 +615,7 @@ def review_round(args, scratch, detail):
         evidence = observed()
         if evidence:
             return dict(evidence, reused=True, cli_version=version)
-        current = (run(['git', 'rev-parse', 'HEAD'], cwd=repo),
-                   run(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=repo))
-        if current != before:
+        if checkout() != before:
             raise Blocked('review checkout changed while waiting for a resource permit')
         runner_stage(args, "reviewing")
         started_at = time.monotonic()
@@ -606,15 +624,15 @@ def review_round(args, scratch, detail):
                                       timeout=args.timeout, pass_fds=() if fd is None else (fd,),
                                       report_dir=report_dir, secret=token)
         except Blocked as exc:
+            detail.update(exc.detail)
+            verify_checkout()
             raise name_posted_review(exc, observed)
         detail.update(launched)
         finished_at = time.monotonic()
     try:
-        if engine in ('claude', 'antigravity'):
-            report.write_text(output.replace(token, '[REDACTED]'))
-        if not report.is_file():
+        if engine == 'codex' and not report.is_file():
             raise Blocked('reviewer did not produce a captured report')
-        text = report.read_text().replace(token, '[REDACTED]')
+        text = redact(report.read_text() if engine == 'codex' else output, token)
         report.write_text(text)
         submitted = cli_report(engine, text, secret=token)
     except OSError as exc:
@@ -622,10 +640,9 @@ def review_round(args, scratch, detail):
                                  observed) from exc
     except Blocked as exc:
         raise name_posted_review(exc, observed)
-    after = (run(['git', 'rev-parse', 'HEAD'], cwd=repo),
-             run(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=repo))
-    if before != after:
-        raise Blocked('reviewer changed implementation state; preserve it for inspection')
+    finally:
+        # A malformed or missing report cannot hide an implementation edit.
+        verify_checkout()
     fresh()
     evidence = observed()
     if not evidence:
@@ -642,15 +659,19 @@ def route_main():
     parser = argparse.ArgumentParser(description='Resolve review roles from complete REST evidence')
     for key in ('maintainer', 'reviewer', 'implementer', 'pr-json', 'commits-json'):
         parser.add_argument('--' + key, required=True)
-    parser.add_argument('--default-reviewer-engine', dest='reviewer_engine', default='codex',
+    parser.add_argument('--default-reviewer-engine', dest='reviewer_engine',
                         choices=sorted(ENGINES), help='review_engines.reviewer account mapping')
-    parser.add_argument('--implementer-engine', default='claude', choices=sorted(ENGINES),
+    parser.add_argument('--implementer-engine', choices=sorted(ENGINES),
                         help='review_engines.implementer account mapping')
     parser.add_argument('--reviewer-engine', dest='requested_reviewer', choices=sorted(ENGINES),
                         help='override this reviewer without changing account provenance')
     parser.add_argument('--implementation-engine', choices=sorted(ENGINES))
     parser.add_argument('--any-author', action='store_true')
     args = vars(parser.parse_args())
+    # Older controllers passed this pair to map accounts in either direction.
+    if args['reviewer_engine'] is None and {
+            args['requested_reviewer'], args['implementer_engine']} == {'codex', 'claude'}:
+        args['reviewer_engine'] = args.pop('requested_reviewer')
     try:
         args['pr'] = decode(Path(args.pop('pr_json')).read_text())
         args['commits'] = decode(Path(args.pop('commits_json')).read_text())
