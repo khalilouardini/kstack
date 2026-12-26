@@ -24,10 +24,10 @@ git -C <owner-root> ls-tree --full-tree --name-only <fresh-main-sha> -- orchestr
 | Exit 0, any output | A graph exists, indexed or legacy. This whole contract applies, including when `orchestration/` has lost its index. |
 | Nonzero exit, failed fetch or ambiguous ownership | UNKNOWN. Never read it as an absent graph. |
 
-Under the exemption, the skills that follow this contract skip coverage, candidate
-admission, local reconciliation and graph publication. Their own summaries of
-those steps do not apply either. Report `no graph on main at <sha>` once, in place
-of the coverage counts.
+Under the exemption, the execution skills named above skip coverage, candidate
+admission and local reconciliation, and no work waits for a graph to be published.
+Their own summaries of those steps do not apply either. Report `no graph on main
+at <sha>` once, in place of the coverage counts.
 
 Nothing else is waived. Verified scope and its original owner decision, native
 Linear blockers, prose prerequisites, acceptance and human-review conditions, plan
@@ -42,6 +42,8 @@ affected work.
 - A project view left elsewhere, such as under `docs/`, is a rendering and not a
   graph. Name it in the report. A repository whose only graph is such a view adds
   a root `ORCHESTRATION.md` that links it to stay under this contract.
+- `/linear-roadmap` is not an execution skill and is unchanged: `--publish` still
+  opens the first graph PR. The exemption ends when that graph reaches `main`.
 - `/wave` is not exempt. Its Workflow refuses a project ticket with no graph
   coverage and admission evidence.
 

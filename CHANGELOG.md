@@ -6,7 +6,8 @@ A repository with neither `orchestration/` nor a root `ORCHESTRATION.md` on fres
 main is exempt from the graph publication gate, so `/next`, dispatch, `/land`,
 `/review-comments`, `/pr-loop` and `/investigate` run there without a graph. An
 unreadable main stays UNKNOWN. Scope, native blockers, approvals and release gates
-are unchanged, and `/wave` still requires graph evidence.
+are unchanged, and `/wave` still requires graph evidence. `/linear-roadmap --publish`
+still publishes a repository's first graph.
 
 Add `/weekly-report [project] [--user <identity>]` for a weekly delivery
 scorecard. Report GitHub and Linear contributions, chart merged PRs alongside
