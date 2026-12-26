@@ -2,7 +2,7 @@
 
 # kstack
 
-A shared harness for Claude Desktop and Codex with 26 installable skills and
+A shared harness for Claude Desktop and Codex with 27 installable skills and
 four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
@@ -118,8 +118,9 @@ half-day estimate, refuses to estimate what it cannot name),
 
 ### Review
 
-| Skill | Half of the loop |
+| Skill | What it does |
 |---|---|
+| [`/show-me N`](tools/github/show-me/SKILL.md) | Opens a sign-in-free localhost preview at the PR head and points out the frontend change |
 | [`/review-claude-pr`](tools/github/review-claude-pr/SKILL.md) | Produces the review — P0–P3 findings as a comment review, marked with the head SHA |
 | [`/review-comments`](tools/github/review-comments/SKILL.md) | Answers existing comments — fixes the code, replies as the implementer, summary comment last |
 | [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves with a durable finding ledger and a default cap of two rounds |

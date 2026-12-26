@@ -1,6 +1,6 @@
 ---
 name: stack
-version: 0.13.0
+version: 0.14.0
 description: Router for the kstack skill suite — sends a request to the right skill across decide, build, review, land, and operate, and disambiguates the review and decide clusters. Use when asked to "route this", "which stack skill fits this?", "what should I use for this", or "/stack". Proactively suggest when a request matches a stack skill's purpose and the right one is not obvious. (kstack)
 ---
 
@@ -82,6 +82,8 @@ adapter, or read `roles/<role>.md` and follow it in-session.
 
 ### Review
 
+- "show me PR #N", "preview this frontend PR", "open the changed screen on
+  localhost", `/show-me N` → invoke `/show-me` with the PR number
 - "review the bot's PR", "review PR #N", "review this as Codex", "give me a
   defect review" → invoke `/review-claude-pr`
 - "answer the review comments", "address the PR feedback", "reply to the
