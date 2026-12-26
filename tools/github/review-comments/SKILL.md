@@ -1,6 +1,6 @@
 ---
 name: review-comments
-version: 0.8.0
+version: 0.9.0
 description: Find unanswered PR feedback, make the warranted code fixes, and reply under the configured implementer identity using a per-command token that never switches global gh state. Use when asked to "answer the review comments", "reply to the review", "address the PR feedback", or "/review-comments [PR#]". (kstack)
 ---
 
@@ -10,7 +10,7 @@ description: Find unanswered PR feedback, make the warranted code fixes, and rep
 
 An open PR carries review feedback — inline threads, review summaries, or
 conversation comments — that needs answering, and the fix-plus-reply should land
-under the project's implementer identity. Invoke as `/review-comments [PR#] [--implementation-engine codex|claude] [--any-author] [--test-slots N]` (defaults
+under the project's implementer identity. Invoke as `/review-comments [PR#] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--any-author] [--test-slots N]` (defaults
 to the current branch's PR). Not for initiating reviews, resolving threads, or
 changing PR state — see "What this skill is NOT for".
 
@@ -59,17 +59,17 @@ selecting the exact PR and follow its complete commit provenance and role rules.
 If unreadable, stop. Use the resolved accounts for credentials, filtering,
 replies and delivery checks; never restore defaults. A parent loop's pinned
 route and head must match fresh evidence before edits or replies. The current
-host must equal implementer_engine, so Codex fixes Claude's findings on Codex
-work and Claude fixes Codex's findings on Claude work. Stop on host mismatch;
-never delegate or start another loop. Preserve the standalone missing-role
+host must equal `implementer_engine`. Codex, Claude and Antigravity each fix
+their own work. Carry any explicit `--reviewer-engine` into route verification.
+Stop on host mismatch. Never delegate or start another loop. Preserve the standalone missing-role
 fallbacks described in the reference, with no engine inference in that case.
 
 ## What this skill does
 
 The consuming repo declares distinct GitHub roles in `.agents/stack.yml`. This
-skill uses the implementation agent (`identities.implementer`) for replies;
-PRs themselves are opened by `identities.maintainer`. If `identities.reviewer` is configured, it is recognized as the
-expected reviewer.
+skill uses the resolved implementation account for replies and the resolved
+reviewer for filtering. Under the default mapping Antigravity uses
+`identities.implementer` for replies. The maintainer opens PRs.
 The skill walks a PR's open feedback, addresses each item — **making the code
 fix when one is warranted, not just replying** — and posts every reply under
 the implementer identity.

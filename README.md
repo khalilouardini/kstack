@@ -126,11 +126,12 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Read-only local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI |
 | [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves with a durable finding ledger and a default cap of two rounds |
 
-The implementation session keeps fixes; `/pr-loop` resolves a separate reviewer
-using the opposite engine and verified GitHub identities. The default route is
-Claude implementation with Codex review; Codex implementation can be reviewed
-by Claude. Batch merges use the verified maintainer account. The loop
-requires the configured CI checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`
+The implementation session keeps fixes. By default Codex reviews Claude and
+Antigravity work, and Claude reviews Codex work. Use
+[`--reviewer-engine antigravity`](tools/github/pr-loop/references/routing.md)
+to have `agy` review Codex or Claude work under the resolved GitHub account.
+Batch merges use the verified maintainer account. The loop requires configured
+CI checks to pass at the reviewed head before reporting `CLEAN`. `ci.checks: none`
 is an explicit exception for repositories without CI and is stated in the
 report. Its optional `--merge` path requires explicit authorization and its
 additional merge gates. `/land` always stops at the PR.

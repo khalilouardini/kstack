@@ -91,9 +91,11 @@ review_model:
   escalated_effort: xhigh
 
 # Map the configured accounts to actual engines, never infer from login names.
-# Missing/null retains the legacy default. Roles swap for Codex implementation.
-# Commit attribution selects the route; mixed provenance needs an explicit
-# --implementation-engine codex|claude. Human-only PRs also need --any-author.
+# Choose distinct engines from codex | claude | antigravity.
+# Missing/null retains these defaults. With them, Antigravity and Claude
+# use identities.implementer, and Codex implementation swaps the two accounts.
+# Mixed provenance needs --implementation-engine. Human-only PRs also need
+# --any-author. Override only the reviewer with --reviewer-engine.
 review_engines:
   reviewer: codex
   implementer: claude
@@ -102,6 +104,11 @@ review_engines:
 claude_review_model:
   slug: sonnet                  # alias; set a supported full model ID to pin
   effort: high                  # supported by the installed Claude CLI
+
+# Optional. Antigravity reviewers use these announced defaults if unset.
+antigravity_review_model:
+  slug: gemini-4-neon-high       # Gemini 4 Neon (High), or an alias from agy models
+  effort: high                  # native agy effort, independent of the other engines
 
 # Which of a PR's checks /pr-loop needs green at the reviewed head before it may
 # report CLEAN. `required` reads the base branch's required status checks; use

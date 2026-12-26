@@ -10,8 +10,9 @@ unmerged branch. The historical skill name review-claude-pr is retained.
 `identities.reviewer` and `identities.implementer`, after the host-local check
 with `bin/resolve-identities` (CONVENTIONS.md §2), name the default accounts.
 `review_engines.reviewer` / `review_engines.implementer` map them to engines,
-respectively `codex` / `claude` when missing or null. Require both engines,
-distinct accounts, and a separate maintainer. Never guess engines from login
+respectively `codex` / `claude` when missing or null. Choose two distinct
+engines from `codex`, `claude` and `antigravity`. Require distinct accounts
+and a separate maintainer. Never guess engines from login
 spelling, branch names, PR prose, push actors, or which host invoked the skill.
 
 Standalone/controller bootstrap reads use the verified maintainer token. A
@@ -28,7 +29,7 @@ GH_TOKEN="$BOOTSTRAP_TOKEN" gh api --paginate --slurp \
 python3 "$STACK_ROOT/tools/github/pr-loop/bin/resolve-route" \
   --maintainer "$MAINTAINER" --reviewer "$DEFAULT_REVIEWER" \
   --implementer "$DEFAULT_IMPLEMENTER" \
-  --reviewer-engine "$DEFAULT_REVIEWER_ENGINE" \
+  --default-reviewer-engine "$DEFAULT_REVIEWER_ENGINE" \
   --implementer-engine "$DEFAULT_IMPLEMENTER_ENGINE" \
   --pr-json "$SCRATCH/pr.json" --commits-json "$SCRATCH/commits.json" \
   "${AUTHOR_ARGS[@]}" > "$SCRATCH/route.json"
@@ -44,16 +45,19 @@ REVIEWER_ENGINE=$(route_field reviewer_engine)
 IMPLEMENTER_ENGINE=$(route_field implementer_engine)
 ```
 
-`AUTHOR_ARGS` contains only this invocation's explicit
-`--implementation-engine codex|claude` and `--any-author`, if present. Parse JSON,
+`AUTHOR_ARGS` contains only this invocation's explicit `--implementation-engine`,
+`--reviewer-engine` and `--any-author`, if present. Both engine options take
+`codex|claude|antigravity`. Keep the two account mappings above separate
+from these per-invocation choices. Parse JSON,
 never source/eval it. Any failed read or resolver error is BLOCKED, not a default
 route. The commit count must match REST PR metadata and contain its exact head.
 
 Evidence, in order:
 
 1. Complete PR commits: configured account authors map through review_engines;
-   whole-line `Co-Authored-By: Codex … <email>` or `Co-Authored-By: Claude … <email>`
-   attribution also identifies the engine. The exact historical `claude` author
+   whole-line `Co-Authored-By: Codex … <email>` attribution also identifies the
+   engine. Accept Claude, Gemini and Antigravity in the same format. Gemini
+   and Antigravity both identify `antigravity`. The exact historical `claude` author
    login remains supported. A prose mention or similarly spelled bot does not.
 2. Only with no commit signals: a configured bot PR opener supplies legacy
    evidence. The maintainer opener never identifies an engine. Commit evidence
@@ -68,6 +72,25 @@ Evidence, in order:
    request to review the exact PR despite its author can supply the authorship
    exception; it still needs engine selection. Record the exception.
 
+If the implementation matches the configured reviewer engine, swap accounts
+and have the configured implementer engine review. Otherwise retain the
+accounts and configured reviewer, including for an implementation outside
+the configured pair. With the default mapping this gives the following routes.
+
+| Implementation | Fixes and replies | Reviewer | Posts findings |
+|---|---|---|---|
+| Claude | identities.implementer | Codex | identities.reviewer |
+| Antigravity | identities.implementer | Codex | identities.reviewer |
+| Codex | identities.reviewer | Claude | identities.implementer |
+
+`--reviewer-engine` overrides just the reviewer engine after attribution.
+For example, with `--default-reviewer-engine codex --implementer-engine claude`
+from project configuration, append `--implementation-engine codex --reviewer-engine antigravity`
+to keep the swapped accounts while launching `agy`. To use Antigravity
+instead of Claude for that account by default, set
+`review_engines.implementer: antigravity`. Selecting the implementation
+engine as reviewer blocks. Never fall back to a different account or engine.
+
 Use the returned reviewer/implementer accounts and engines for every credential,
 filter, label, reply and delivery check. Never reload the configured default
 roles after resolution. Pin the result for each head; pass its `resolution`
@@ -78,7 +101,7 @@ gets a new route artifact; preserve the same explicit engine selection.
 Authorship is accident prevention, not cryptographic attestation: trailers can
 be forged. Git commit author, model doing the work, and account publishing a PR
 or review are different facts. Do not change global git author configuration.
-Implementation commits should carry truthful Codex/Claude attribution so future
+Implementation commits should carry truthful Codex, Claude or Antigravity attribution so future
 maintainer-opened PRs retain machine-readable provenance.
 
 Standalone review-comments retains its existing null-role fallbacks: null
@@ -90,18 +113,18 @@ roles blocks and names the missing key; an author exception does not invent acco
 ## One implementation controller
 
 The host running pr-loop must be the resolved implementation engine. The
-controller detects Codex from `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, and
-Claude Code from `CLAUDE_CODE_CHILD_SESSION=1` in the shell launched by that
-host. Missing or simultaneous markers block. A Codex implementation stays in
-Codex and launches Claude only for review. A Claude implementation stays in
-Claude and launches Codex only for review. Run `bin/require-controller-host`
+controller detects Codex from `CODEX_SESSION_ID` or `CODEX_THREAD_ID`,
+Claude Code from `CLAUDE_CODE_CHILD_SESSION=1` and Antigravity from
+`ANTIGRAVITY_CONVERSATION_ID` in the shell launched by that host. Missing or
+simultaneous host markers block. The implementation session keeps all fixes
+and launches a different engine only for review. Run `bin/require-controller-host`
 against the pinned route before ledger creation, and recheck inside
 `bin/run-review` before any GitHub or model call. **Do not automatically
 delegate the whole loop.** The user can invoke it in the correct existing
 session. Child reviewers may not invoke pr-loop or review-comments. This bounds
 handoffs to zero and prevents recursive controllers. Environment markers guard
 accidental host confusion; they are not cryptographic identity proof.
-Before launching the opposite reviewer, the runner removes the controller's
+Before probing or launching the reviewer, the runner removes the controller's
 session markers from the child environment so the reviewer CLI can establish
 its own identity. Controller preflight still checks the original environment.
 The standalone reviewer requires the actual host to equal reviewer_engine;
@@ -114,10 +137,14 @@ before each paid round. Only the first review can trigger risk escalation.
 Follow-ups use `followup_slug` and the ordinary effort.
 The loop enables Fast mode for Codex by default and accepts `--no-fast` to use
 the host's configured service tier.
-Claude uses claude_review_model.slug/effort, defaulting to sonnet/high. Explicit
---model/--effort override the selected engine only. Reject GPT settings and --fast
-for Claude; never pass Codex service-tier or reasoning flags to it. A model alias
-is reported as requested, not claimed to be an immutable model revision.
+Claude uses `claude_review_model.slug` and `.effort`, defaulting to `sonnet` and
+`high`. Antigravity uses `antigravity_review_model.slug` and `.effort`,
+defaulting to `gemini-4-neon-high` and `high`. Announce defaults and sources.
+The display name `Gemini 4 Neon (High)` maps to that slug. For other models
+use a supported alias from `agy models`. Explicit `--model` and `--effort`
+override the selected engine only. Keep Codex escalation, service tier,
+reasoning flags and `--fast` exclusive to Codex. Report aliases as requested
+without claiming an immutable revision.
 
 Use `tools/github/pr-loop/bin/run-review` for a loop's review/reuse step:
 
@@ -143,9 +170,10 @@ review and inline-comment pagination, required CLI flags, exit status and final
 GitHub evidence. Claude runs with its normal `auto` permission classifier and
 no interactive responder; any denied tool call blocks the round. It closes stdin
 and passes prompts as argv, never shell code.
-It captures Claude JSON and Codex's output-last-message report, checks Claude's
-success envelope/permission denials and the final structured report
-(REVIEW_SUBMITTED, review_id, head) from either engine. It checks repository
+It captures Claude and Antigravity JSON and Codex's output-last-message report,
+checks Claude's success envelope/permission denials and Antigravity's
+terminal status, then requires the same structured report
+(REVIEW_SUBMITTED, review_id, head) from each engine. It checks repository
 status/HEAD afterward. A prose “done” is not a report.
 The reviewer no-write boundary is still prompt-level: the status check detects
 changes after the fact, not sandbox isolation or all possible side effects.
@@ -165,7 +193,8 @@ A BLOCKED report can carry three pointers besides `reason`, all non-secret:
 
 - `reviewer_session`: the reviewer CLI's own session (`engine`, `id`, and `log`, the
   session log path when found: Codex's `sessions/…/rollout-*-<id>.jsonl` under
-  `$CODEX_HOME`, Claude's `projects/*/<id>.jsonl` under `$CLAUDE_CONFIG_DIR`). It
+  `$CODEX_HOME`, Claude's `projects/*/<id>.jsonl` under `$CLAUDE_CONFIG_DIR`).
+  Antigravity supplies a `conversation_id` when available, with no inferred log path. It
   outlives the report directory, which the controller's exit trap removes.
 - `reviewer_scratch`: the kept scratch directory.
 - `submitted_review`: a review the reviewer posted before the round failed (a refused
@@ -180,6 +209,17 @@ uses `--print --output-format json --permission-prompts none --model ... --effor
 ...`, after `claude auth status` reports loggedIn. Exact-head reuse does not need a
 model login or installed model CLI, only verified GitHub evidence. Codex uses `exec -C ... -o ...
 -m ... -c model_reasoning_effort=...`, with the existing optional fast settings.
+
+For Antigravity the runner checks `agy --help`, `agy --version` and
+[`agy login --status`](https://antigravity.google/docs/cli/reference/).
+It runs `agy --output-format json --model "$MODEL" --effort "$EFFORT" -p "$PROMPT"`
+with the prompt immediately after `-p` and stdin closed. A successful
+[headless result](https://antigravity.google/docs/cli/headless/) requires
+exit 0, `status: SUCCESS` and the review JSON inside `response`. Headless
+permission denials can leave the CLI exit code at zero. Required operations
+remain mandatory under the prompt-level contract and the runner independently
+checks the posted GitHub review. Missing CLI, auth, flags or evidence blocks.
+
 Each CLI uses its own configured permissions; the controller's successful shell
 calls do not prove the child has the same access. No sandbox bypass, auto-approval
 permission mode, or fallback engine is selected. A denied required operation or unavailable required
@@ -223,9 +263,11 @@ access. Do not require a redundant worktree entry or edit the user's trust/confi
 
 ## Submitted evidence and reuse
 
-Reviewer labels derive from actual engines: Codex / Claude. Reviews contain
-`**Review performed by Codex.**` or `**Review performed by Claude.**`, and the exact
-whole marker `<!-- codex-review head:<full-sha> -->` or its claude-review equivalent.
+Reviewer labels derive from actual engines (Codex, Claude or Antigravity).
+Reviews contain `**Review performed by <Label>.**` and the exact marker
+`<!-- <engine>-review head:<full-sha> -->` using the lower-case engine.
+For Antigravity require `**Review performed by Antigravity.**` and
+`<!-- antigravity-review head:<full-sha> -->`.
 Submit with `commit_id` explicitly set to the reviewed head. Re-read the head
 immediately before posting and afterward; drift never certifies the new head.
 
@@ -235,6 +277,7 @@ DISMISSED, APPROVED, other accounts/engines, stale heads and conversation commen
 do not. Paginate every connection. Choose the latest qualifying review and read
 its inline findings too. A marker alone, missing verdict, malformed findings,
 contradictory "No findings.", failed CLI or absent review blocks; it is not clean.
+The runner preserves GitHub's `submitted_at` in both fresh and reused reports.
 Use the canonical numbered finding format in review-claude-pr. Inline findings
 start with `[P0]`–`[P3]` and a title; do not omit them from the summary.
 

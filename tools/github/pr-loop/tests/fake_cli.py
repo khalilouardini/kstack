@@ -14,7 +14,8 @@ s['calls'].append({'name': name, 'args': args, 'cwd': os.getcwd(),
                    'has_other_token': 'GITHUB_TOKEN' in os.environ,
                    'host_markers': {key: os.environ[key] for key in
                                     ('CODEX_SESSION_ID', 'CODEX_THREAD_ID',
-                                     'CLAUDE_CODE_CHILD_SESSION') if key in os.environ},
+                                     'CLAUDE_CODE_CHILD_SESSION', 'ANTIGRAVITY_CONVERSATION_ID')
+                                    if key in os.environ},
                    'review_scratch': os.environ.get('REVIEW_SCRATCH')})
 state_path.write_text(json.dumps(s))
 mode = s.get('mode', '')
@@ -76,6 +77,8 @@ if name == 'gh':
 if '--help' in args:
     if mode == 'unsupported':
         print('old CLI without required flags')
+    elif name == 'agy':
+        print('-p, --print, --prompt --output-format --model --effort')
     else:
         print('--print --output-format --permission-mode --permission-prompts --model --effort --cd --output-last-message --config --enable')
     sys.exit(0)
@@ -84,6 +87,8 @@ if '--version' in args:
     sys.exit(0)
 if args == ['auth', 'status']:
     emit({'loggedIn': mode != 'unauthenticated'})
+if name == 'agy' and args == ['login', '--status']:
+    sys.exit(1 if mode == 'unauthenticated' else 0)
 if mode == 'nonzero':
     print('fixture-secret', file=sys.stderr)
     sys.exit(9)
@@ -127,6 +132,10 @@ if mode in {'structured-blocked', 'structured-blocked-escaped'}:
 report_text = json.dumps(report)
 if mode == 'structured-blocked-escaped':
     report_text = report_text.replace('fixture-secret', 'fixture\\u002dsecret')
+if name == 'agy':
+    assert args[-2] == '-p'
+    emit({'conversation_id': SESSION, 'status': 'ERROR' if mode == 'error-envelope' else 'SUCCESS',
+          'response': report_text})
 if name == 'claude':
     if mode == 'unwritable-report':
         Path(s['report_path']).mkdir()

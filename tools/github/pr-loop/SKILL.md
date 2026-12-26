@@ -1,7 +1,7 @@
 ---
 name: pr-loop
-version: 0.17.0
-description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
+version: 0.18.0
+description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes. A different engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
 # pr-loop — run the review ping-pong to a stop condition
@@ -11,7 +11,7 @@ description: Drive an independent Codex↔Claude review/fix loop on one PR to CL
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
@@ -110,6 +110,10 @@ JSON object when it does: those logins replace the block, and the final report s
   is missing or null, use an explicit `slug` or fall back to `gpt-6.2-sol`.
   Use `--model gpt-6-luna --effort high` for a lower-cost pass. State the
   resolved pair and its source in each round and the final report.
+- **`claude_review_model` and `antigravity_review_model`** each supply their
+  own `slug` and `effort`. Announce missing/null defaults of `sonnet` / `high`
+  for Claude and `gemini-4-neon-high` / `high` for Antigravity. Only apply
+  `--model` and `--effort` overrides to the selected reviewer.
 
 Missing `.agents/stack.yml` altogether → refuse and name the file.
 
@@ -145,7 +149,7 @@ DEFAULT_REVIEWER="<identities.reviewer>"
 DEFAULT_IMPLEMENTER="<identities.implementer>"
 DEFAULT_REVIEWER_ENGINE="<review_engines.reviewer, or codex>"
 DEFAULT_IMPLEMENTER_ENGINE="<review_engines.implementer, or claude>"
-AUTHOR_ARGS=()  # append only this invocation's explicit authorship flags
+AUTHOR_ARGS=()  # append explicit --implementation-engine, --reviewer-engine and --any-author only
 REPO_ROOT=$(git rev-parse --show-toplevel)
 STACK_ROOT=$(cat "${KSTACK_STATE:-$HOME/.kstack}/stack-root")
 test -r "$STACK_ROOT/tools/github/pr-loop/SKILL.md"
@@ -277,7 +281,7 @@ mkdir -p "$STATE_DIR"
 LEDGER="$STATE_DIR/$OWNER-$REPO-$PR"
 touch "$LEDGER"
 
-# Shared invocation flags and Claude defaults. Explicit model/effort flags pin
+# Shared invocation flags and engine defaults. Explicit model/effort flags pin
 # their slots for every round, regardless of the resolved reviewer engine.
 PINNED_MODEL="<--model value, if passed>"
 PINNED_EFFORT="<--effort value, if passed>"
@@ -285,6 +289,8 @@ MODEL_PINNED="<true iff --model was passed>"
 EFFORT_PINNED="<true iff --effort was passed>"
 CLAUDE_BASE_MODEL="<claude_review_model.slug, or sonnet>"
 CLAUDE_BASE_EFFORT="<claude_review_model.effort, or high>"
+ANTIGRAVITY_BASE_MODEL="<antigravity_review_model.slug, or gemini-4-neon-high>"
+ANTIGRAVITY_BASE_EFFORT="<antigravity_review_model.effort, or high>"
 
 # Keep missing/null values empty until step 2 so a configured slug can also
 # serve as the follow-up model for projects without a followup_slug.
@@ -316,15 +322,16 @@ GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json number,state,isDraft,headRe
 # Authorship and engine scope were resolved from complete REST commit evidence.
 ```
 
-Require state OPEN and the CLI, canonical skill and verified credentials named
-by the route. Missing dependencies or permissions return BLOCKED. Claude uses
-the shared pins and Claude defaults above.
+Require state OPEN, the canonical skill and verified credentials named by the
+route. Only a fresh review requires the reviewer CLI. Missing dependencies or
+permissions return BLOCKED.
 
 The shared resolver enforces authorship independently of engine choice.
-Maintainer-opened PRs with Codex/Claude commit attribution are eligible; mixed
-provenance needs explicit --implementation-engine. --any-author is separately
-required when there is no agent evidence. Forward those exact options to both
-child skills and report any exception. Do not treat an exact PR number passed
+Maintainer-opened PRs with Codex, Claude or Gemini/Antigravity attribution
+are eligible. Mixed provenance needs explicit `--implementation-engine`.
+Without agent evidence also require `--any-author`. Forward those options and
+any explicit `--reviewer-engine` to both child skills and report any exception.
+Do not treat an exact PR number passed
 by this controller as an implicit authorship override.
 
 ### Bind to the PR's branch — before any round
@@ -512,12 +519,16 @@ account's text. `bin/run-review` performs the exact-head skip-check and returns
 verified evidence without another paid review if one exists. No CLI prose or
 bare marker can satisfy the gate.
 
-**2. Review.** For a Claude reviewer, bind the exact pair that `bin/run-review`
+**2. Review.** For Claude or Antigravity, bind the exact pair that `bin/run-review`
 receives:
 
 ```bash
-if [ "$REVIEWER_ENGINE" = claude ]; then
-  MODEL="$CLAUDE_BASE_MODEL"; EFFORT="$CLAUDE_BASE_EFFORT"
+if [ "$REVIEWER_ENGINE" = claude ] || [ "$REVIEWER_ENGINE" = antigravity ]; then
+  if [ "$REVIEWER_ENGINE" = antigravity ]; then
+    MODEL="$ANTIGRAVITY_BASE_MODEL"; EFFORT="$ANTIGRAVITY_BASE_EFFORT"
+  else
+    MODEL="$CLAUDE_BASE_MODEL"; EFFORT="$CLAUDE_BASE_EFFORT"
+  fi
   if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
   if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
 fi
@@ -563,7 +574,7 @@ Optional size thresholds count all files, including generated files and fixtures
 Risk triggers apply only to the first review. To request Astra on every round,
 pass `--model gpt-6.3-astra`. Pin effort separately with `--effort`.
 
-For Claude, skip the Codex escalation block entirely. Run `bin/run-review`
+For Claude and Antigravity, skip the Codex escalation block entirely. Run `bin/run-review`
 with the selected model/effort and inspect its JSON and exit status. Pass an
 explicit `--slot-wait` through when supplied. A `SLOT_WAIT_TIMEOUT`/75 result
 is retryable queue expiry with no paid review; report it distinctly and stop.
@@ -660,7 +671,7 @@ instead of passing.
 **4. Implement and reply.** Re-run the branch-binding block first — the head moved if the
 previous round pushed — and the pre-push guard immediately before the push,
 which is a different check. Forward the pinned route and any explicit
-`--implementation-engine` and `--any-author` options to the implementer.
+`--implementation-engine`, `--reviewer-engine` and `--any-author` options to the implementer.
 The current implementation session performs the fixes; the reviewer never does.
 Then: read
 `../review-comments/SKILL.md` and follow it top to bottom, **skipping the section "The confirm gate

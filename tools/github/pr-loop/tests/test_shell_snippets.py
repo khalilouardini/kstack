@@ -200,6 +200,7 @@ class ModeDefaultTests(ShellCase):
             ({}, 'true|--fast'),
             ({'CI_CHECKS': 'required'}, 'true|--fast'),
             ({'REVIEWER_ENGINE': 'claude'}, 'true|'),
+            ({'REVIEWER_ENGINE': 'antigravity'}, 'true|'),
             ({'CI_DEFER_CONFIGURED': 'false', 'CI_CHECKS': 'none'}, 'false|--fast'),
             ({'FAST_MODE': 'off'}, 'true|'),
             ({'DEFER_CI_MODE': 'off'}, 'false|--fast'),
@@ -215,6 +216,7 @@ class ModeDefaultTests(ShellCase):
     def test_unsupported_modes_block(self, argv):
         cases = [
             ({'REVIEWER_ENGINE': 'claude', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
+            ({'REVIEWER_ENGINE': 'antigravity', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
             ({'CI_DEFER_CONFIGURED': 'false', 'DEFER_CI_MODE': 'on'}, 'requires ci.defer'),
             ({'CI_CHECKS': 'none'}, 'requires ci.checks'),
             ({'CI_CHECKS': 'requred'}, 'requires ci.checks'),
@@ -226,6 +228,19 @@ class ModeDefaultTests(ShellCase):
                 result = self.resolve(argv, **overrides)
                 self.assertEqual((result.returncode, result.stdout), (2, ''), result.stderr)
                 self.assertIn(expected, result.stderr)
+
+    @each_shell
+    def test_engine_specific_defaults_and_overrides(self, argv):
+        for engine, pinned, expected in [('claude', 'false', 'sonnet|medium'),
+                                         ('antigravity', 'false', 'gemini-4-neon-high|high'),
+                                         ('antigravity', 'true', 'project-alias|low')]:
+            script = assignments(REVIEWER_ENGINE=engine, CLAUDE_BASE_MODEL='sonnet',
+                                 CLAUDE_BASE_EFFORT='medium', ANTIGRAVITY_BASE_MODEL='gemini-4-neon-high',
+                                 ANTIGRAVITY_BASE_EFFORT='high', MODEL_PINNED=pinned, EFFORT_PINNED=pinned,
+                                 PINNED_MODEL='project-alias', PINNED_EFFORT='low')
+            script += fence('MODEL="$ANTIGRAVITY_BASE_MODEL"')
+            script += 'printf "%s|%s\\n" "$MODEL" "$EFFORT"\n'
+            self.assertEqual(subprocess.check_output([*argv, '-c', script], text=True), expected + '\n')
 
 
 class FirstReviewTriggerTests(ShellCase):
