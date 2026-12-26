@@ -104,6 +104,131 @@ class RunnerTests(unittest.TestCase):
         self.assertIn('service_tier="fast"', args)
         self.assertEqual(json.loads((self.root / 'reports/report.txt').read_text())['status'], 'REVIEW_SUBMITTED')
 
+    def pair(self, state):
+        state.update(extra_cli='agy', additional=review(
+            'antigravity', state['route']['reviewer'], id=124,
+            body='1. **[P1] Check bound** — `a.py:10`'))
+        state['comments'] = [dict(pull_request_review_id=124, path='b.py', body='[P2] Check bound')]
+
+    def test_single_reviewer_without_agy(self):
+        (self.fake / 'agy').unlink()
+        result, report, state = self.invoke('Claude')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['engine'], 'codex')
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_pair_combines_findings_and_keeps_per_engine_proofs(self):
+        def two(state):
+            self.pair(state)
+            state['reviews'] = [review('codex', 'review-bot', '1. **[P3] Check   BOUND.** — `a.py:2`')]
+        result, report, state = self.invoke('Claude', extra=['--fast', '--also-review-with', 'antigravity'],
+                                            modify=two)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((report['review_id'], report['status']), (123, 'FINDINGS'))
+        self.assertEqual([(r['engine'], r['review_id'], r['status']) for r in report['reviews']],
+                         [('codex', 123, 'REVIEW_CLEAR'), ('antigravity', 124, 'FINDINGS')])
+        self.assertEqual([(f['path'], f['priority']) for f in report['findings']], [('a.py', 1), ('b.py', 2)])
+        launches = [c for c in state['calls'] if c['review_scratch']]
+        self.assertEqual([c['name'] for c in launches], ['codex', 'agy'])
+        self.assertEqual(len({c['review_scratch'] for c in launches}), 2)
+        self.assertTrue(all(c['has_expected_token'] and not c['host_markers'] for c in launches))
+        self.assertIn('service_tier="fast"', launches[0]['args'])
+        self.assertEqual(launches[1]['args'][:-1], ['--output-format', 'json', '--model',
+                                                    'gemini-4-neon-high', '--effort', 'high', '-p'])
+        self.assertIn('"requested_reviewer": "antigravity"', launches[1]['args'][-1])
+        self.assertEqual(self.scratches(), [])
+        for path in ['reports', 'reports/antigravity']:
+            self.assertTrue((self.root / path / 'report.txt').is_file())
+
+    def test_extra_reuses_primary_and_respects_distinct_model_settings(self):
+        result, report, state = self.invoke('Claude', reuse=True, modify=self.pair,
+            extra=['--also-review-with', 'antigravity', '--also-model', 'project-alias',
+                   '--also-effort', 'medium'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(report['reused'])
+        self.assertEqual([r['reused'] for r in report['reviews']], [True, False])
+        self.assertFalse(any(c['name'] == 'codex' for c in state['calls']))
+        self.assertIn('project-alias', next(c['args'] for c in state['calls'] if '-p' in c['args']))
+
+    def test_two_existing_reviews_need_neither_cli_even_on_unflagged_resume(self):
+        def both(state):
+            self.pair(state)
+            state['reviews'].append(state['additional'])
+            # The branch returned to its first head after a later review.
+            later = review('codex', 'review-bot', id=125, commit_id='b' * 40)
+            later['body'] = later['body'].replace(HEAD, later['commit_id'])
+            state['history'] = [later]
+        for cli in ['agy', 'codex']:
+            (self.fake / cli).unlink()
+        for args in [[], ['--also-review-with', 'antigravity']]:
+            result, report, state = self.invoke('Claude', reuse=True, modify=both,
+                extra=args + ['--report-dir', str(self.root / str(len(args)))])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertTrue(report['reused'])
+            self.assertEqual(report['status'], 'FINDINGS')
+            self.assertEqual(len(report['reviews']), 2)
+            self.assertFalse(any(c['name'] in ('claude', 'agy', 'codex') for c in state['calls']))
+
+    def test_followup_skips_extra_across_invocations_and_engines(self):
+        (self.fake / 'agy').unlink()
+        def prior(state):
+            past = review('antigravity', 'review-bot', id=98, commit_id='b' * 40)
+            past['body'] = past['body'].replace(HEAD, past['commit_id'])
+            state['history'] = [past]
+        result, report, state = self.invoke('Claude', modify=prior,
+            extra=['--also-review-with', 'antigravity'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_extra_must_be_distinct_and_explicit(self):
+        for i, args in enumerate([['--also-review-with', 'claude'], ['--also-review-with', 'codex'],
+                                  ['--also-review-with', 'antigravity'] * 2, ['--also-fast'],
+                                  ['--also-review-with', 'antigravity', '--also-fast']]):
+            result, report, state = self.invoke('Claude',
+                extra=args + ['--report-dir', str(self.root / str(i))])
+            self.assert_blocked(result, report)
+            self.assertEqual(state['calls'], [])
+
+    def test_requested_extra_cannot_silently_disappear(self):
+        (self.fake / 'agy').unlink()
+        result, report, _ = self.invoke('Claude', reuse=True, extra=['--also-review-with', 'antigravity'])
+        self.assert_blocked(result, report)
+        self.assertEqual(report['completed_review'], 123)
+        self.assertIn('missing reviewer CLI: agy', report['reason'])
+
+    def test_pair_requires_both_proofs_on_same_head(self):
+        for mode in ('unauthenticated', 'agy-denied', 'primary-dismissed', 'moved-during-extra'):
+            result, report, _ = self.invoke('Claude', mode=mode, reuse=True, modify=self.pair,
+                extra=['--also-review-with', 'antigravity', '--report-dir', str(self.root / mode)])
+            self.assert_blocked(result, report)
+
+    def test_codex_can_be_the_extra_without_changing_primary_or_accounts(self):
+        def with_codex(state):
+            state.update(extra_cli='codex', additional=review('codex', 'review-bot', id=124))
+        result, report, state = self.invoke('Claude', requested_reviewer='antigravity', modify=with_codex,
+            extra=['--also-review-with', 'codex', '--also-model', 'astra-pin',
+                   '--also-effort', 'xhigh', '--also-fast'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([r['engine'] for r in report['reviews']], ['antigravity', 'codex'])
+        agy, codex = [c['args'] for c in state['calls'] if c['review_scratch']]
+        self.assertIn('gemini-4-neon-high', agy)
+        self.assertIn('astra-pin', codex)
+        self.assertIn('model_reasoning_effort=xhigh', codex)
+        self.assertIn('service_tier="fast"', codex)
+        self.assertTrue(all(r['reviewer'] == 'review-bot' for r in report['reviews']))
+
+    def test_pair_is_not_tied_to_agy(self):
+        def with_claude(state):
+            state.update(extra_cli='claude', additional=review('claude', 'review-bot', id=124))
+        result, report, state = self.invoke('Antigravity', modify=with_claude,
+            extra=['--also-review-with', 'claude'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([r['engine'] for r in report['reviews']], ['codex', 'claude'])
+        self.assertEqual(report['status'], 'REVIEW_CLEAR')
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
     def assert_isolated_reviewer_host(self, implementation, reviewer, marker):
         result, report, state = self.invoke(implementation)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -246,6 +371,22 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 75)
         self.assertEqual(report['status'], 'SLOT_WAIT_TIMEOUT')
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
+
+    def test_extra_slot_timeout_reports_completed_primary(self):
+        key = hashlib.sha256(b'review-bot').hexdigest()
+        slot = self.root / 'slots' / ('review-antigravity-' + key) / '0'
+        slot.parent.mkdir(parents=True)
+        (slot.parent / 'limit.json').write_text('1')
+        with slot.open('a+') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result, report, state = self.invoke('Claude', extra=[
+                '--also-review-with', 'antigravity', '--review-slots', '1',
+                '--slot-state', str(self.root), '--slot-wait', '0'])
+        self.assertEqual(result.returncode, 75, result.stdout)
+        self.assertEqual(report['completed_review'], 123)
+        self.assertFalse(report['completed_reused'])
+        self.assertEqual(report['failed_engine'], 'antigravity')
+        self.assertFalse(any('-p' in c['args'] for c in state['calls']))
 
     def test_checkout_move_after_wait_blocks_before_paid_process(self):
         result, report, state = self.invoke(mode='checkout-moved-before-review',

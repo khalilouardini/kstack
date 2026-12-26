@@ -163,6 +163,12 @@ without automatic delegation. Claude and Antigravity never inherit
 `review_model` or `--fast`. Review reuse requires account, actual engine
 and exact head evidence.
 
+One independent reviewer is required. `--also-review-with` requests one more
+distinct engine on the first reviewed head only. This is a per-invocation
+choice. Each reviewer uses its own model settings and posts under the same
+verified reviewer account. Pair evidence counts as one round. A failed
+requested review blocks. Default Claude and Codex routes need no `agy`.
+
 **Missing-key policy — never silently default.** Apply the documented defaults
 for optional settings. A skill missing a required key either asks the user (interactive judgment calls) or refuses
 with the exact key name (gates, identities and `ci.checks` always refuse — a

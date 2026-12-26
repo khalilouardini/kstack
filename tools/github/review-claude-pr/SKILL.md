@@ -154,6 +154,9 @@ selection through unchanged. Reuse only a submitted review by the resolved
 account with the exact engine marker, matching attribution and commit_id at the
 current head. Paginate reviews and inline comments; conversation comments never
 count. Follow the shared contract's evidence validation. A new head needs review.
+When two engines review the first head, perform only your assigned review.
+A different engine's review under the same login cannot satisfy your assignment.
+Inspect the diff independently and post your own exact-head review.
 
 ## 2. Inspect exactly what would merge
 

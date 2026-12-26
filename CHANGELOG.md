@@ -12,7 +12,9 @@
   Paperwork belongs in Questions unless a changed validator, governance script
   or contract schema has a concrete defect.
 - `/pr-loop` supports independent Antigravity, Claude and Codex reviewers.
-  `--reviewer-engine` selects the engine without changing the assigned account.
+  `--reviewer-engine` selects the primary. `--also-review-with` adds an optional
+  second engine on the first reviewed head. The loop, parent journal and triage
+  keep both reviews together as one round.
 - `/orchestrate` requires explicit authority over two or three named tickets.
   After round two it arbitrates non-blockers and files valid P2 follow-ups.
   P0/P1 still require fixes and fresh independent review.

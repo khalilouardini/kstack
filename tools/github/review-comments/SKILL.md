@@ -113,6 +113,10 @@ tell the user — never post review answers from the wrong identity.
 
 ## How to find the unanswered comments
 
+If `run-review` returned `reviews`, check both submitted IDs and engine
+markers at the pinned head. Fix a shared issue once and address each
+unanswered thread and summary, even when the same login posted both.
+
 A PR carries feedback on three surfaces. Prefix every read below with
 `GH_TOKEN="$MAINTAINER_TOKEN"` so it does not depend on global active-account
 state.

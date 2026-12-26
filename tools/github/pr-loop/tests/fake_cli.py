@@ -66,7 +66,7 @@ if name == 'gh':
         if mode == 'reuse-after-wait':
             reads = sum(c['name'] == 'gh' and c['args'][-1].endswith('/reviews') for c in s['calls'])
             s['reuse'] = reads > 1
-        emit([[], s['reviews'] if s.get('posted') or s.get('reuse') else []])
+        emit([s.get('history', []), s['reviews'] if s.get('posted') or s.get('reuse') else []])
     if endpoint.endswith('/comments'):
         assert '--paginate' in args and '--slurp' in args
         emit([[], s.get('comments', [])])
@@ -110,6 +110,15 @@ assert args[-1].find(s['route']['head']) >= 0
 assert 'https://github.com/example/repo/pull/16' in args[-1]
 assert str(Path(s['skill']).resolve()) in args[-1]
 draft_in_scratch()
+review_id = 123
+if name == s.get('extra_cli'):
+    assert 'requested_reviewer' in args[-1]
+    review_id = s['additional']['id']
+    s['reviews'].append(s['additional'])
+    if mode == 'primary-dismissed':
+        s['reviews'][0]['state'] = 'DISMISSED'
+    if mode == 'moved-during-extra':
+        s['pr']['head']['sha'] = 'b' * 40
 s['posted'] = mode not in {'no-review', 'structured-blocked', 'structured-blocked-escaped', 'agy-denied'}
 state_path.write_text(json.dumps(s))
 if mode == 'posted-then-crash':
@@ -124,7 +133,7 @@ if mode == 'malformed':
     print('done')
     sys.exit(0)
 report = {'status': 'BLOCKED' if mode == 'blocked-report' else 'REVIEW_SUBMITTED',
-          'review_id': 999 if mode == 'wrong-report-id' else 123, 'head': 'a' * 40}
+          'review_id': 999 if mode == 'wrong-report-id' else review_id, 'head': 'a' * 40}
 if mode in {'structured-blocked', 'structured-blocked-escaped'}:
     report = s.get('blocked_report', {
         'status': 'BLOCKED',

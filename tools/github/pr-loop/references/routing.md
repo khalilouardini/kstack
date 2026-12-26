@@ -115,6 +115,29 @@ without reversal or engine inference. Report that automatic routing is unavailab
 Those fallbacks are forbidden in the full loop. Standalone review with missing
 roles blocks and names the missing key; an author exception does not invent accounts.
 
+## Optional second reviewer
+
+`/pr-loop 123` requests one independent reviewer. No Antigravity setup is
+needed for the default Claude and Codex pairing. For a Claude implementation,
+`/pr-loop 123 --also-review-with antigravity` adds Neon alongside the primary
+Codex reviewer. This flag goes to `run-review` only. `--reviewer-engine` still
+selects the primary for every round. Model configuration alone enables nothing.
+
+The runner reads all submitted reviews by the resolved account. A matching
+engine label, marker and commit on another head suppress a **new** second
+launch. Existing proofs for this head remain visible on resume even without
+the flag. A retry on the first head can finish the missing review. A requested
+review that fails blocks the round. The default path never probes a second CLI.
+
+The two engines run sequentially under the same verified reviewer login.
+Each uses its own route override, model, process, scratch, permit, private
+report and GitHub review ID. Both must differ from the implementation engine.
+For a pair, `reviews` holds both proofs and `review_id` identifies the primary
+for the parent journal. The combined `findings` keeps the highest severity per
+path and normalized title. Treat both proofs as one round, preserve both
+links and answer each outstanding thread. The pair is `reused` only if both
+proofs were reused.
+
 ## One implementation controller
 
 The host running pr-loop must be the resolved implementation engine. The
@@ -158,13 +181,15 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
   --repo-root "$REPO_ROOT" --owner-repo "$OWNER_REPO" --pr "$PR" --head "$HEAD" \
   --route "$SCRATCH/route.json" \
   --skill "$REVIEW_SKILL" --model "$MODEL" --effort "$EFFORT" \
-  --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" \
+  --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${FIRST_REVIEW_ARGS[@]}" \
   > "$SCRATCH/round-$N.json"
 ```
 
 REVIEW_SKILL is the readable canonical absolute review-claude-pr/SKILL.md path,
 not a generated pointer. `REVIEW_ARGS` contains `--fast` for Codex unless the
-invocation includes `--no-fast`.
+invocation includes `--no-fast`. The loop sets `FIRST_REVIEW_ARGS` to an empty
+array by default. On opt-in, pass `--also-review-with`, `--also-model`,
+`--also-effort` and, for a second Codex reviewer using Fast mode, `--also-fast`.
 Use a new report directory outside the consuming repository. Check exit status
 and parse JSON: FINDINGS or REVIEW_CLEAR is review evidence, **never CLEAN**.
 A nonzero status, invalid JSON or missing result blocks. Keep reports private;

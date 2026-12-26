@@ -1,6 +1,6 @@
 """Deterministic boundaries for the prompt-driven loop. Stdlib, no shell eval."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import fnmatch
 import hashlib
 import sys
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import string
 import subprocess
 import tempfile
 import time
@@ -465,13 +466,27 @@ def holds_files(path):
         return False
 
 
-def execute(args):
-    """One review round. The runner owns the reviewer's scratch directory: it removes
-    it after a verified review and keeps a non-empty one after a BLOCKED round."""
-    repo = Path(args.repo_root).resolve(strict=True)
+def combined_review(primary, second):
+    """Keep the primary ID for the journal. Apply the ledger once per finding."""
+    if (primary['head'] != second['head'] or primary['reviewer'] != second['reviewer']
+            or primary['engine'] == second['engine'] or primary['review_id'] == second['review_id']):
+        raise Blocked('expected independent reviews of the same head')
+    findings = {}
+    for item in primary['findings'] + second['findings']:
+        key = (item['path'], ' '.join(item['title'].lower().split()).rstrip(string.punctuation))
+        if key not in findings or item['priority'] < findings[key]['priority']:
+            findings[key] = item
+    status = 'FINDINGS' if any(f['priority'] <= 2 for f in findings.values()) else 'REVIEW_CLEAR'
+    return dict(primary, reviews=[primary, second], findings=list(findings.values()),
+                status=status, reused=primary['reused'] and second['reused'])
+
+
+@contextmanager
+def reviewer_workspace(repo):
+    """Each engine gets private scratch. Retain nonempty failed attempts for inspection."""
     scratch, detail, kept = scratch_dir(repo), {}, False
     try:
-        return review_round(args, scratch, detail)
+        yield scratch, detail
     except Blocked as exc:
         exc.detail = dict(detail, **exc.detail)
         if holds_files(scratch):
@@ -483,8 +498,12 @@ def execute(args):
             print(f'reviewer scratch not removed: {scratch}', file=sys.stderr)
 
 
-def review_round(args, scratch, detail):
+def execute(args):
     repo = Path(args.repo_root).resolve(strict=True)
+    # Reject unsafe temporary storage before looking up any credentials.
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if temp_root == repo or repo in temp_root.parents:
+        raise Blocked('reviewer scratch must live outside the repository')
     skill = Path(args.skill)
     if not skill.is_absolute() or not skill.is_file():
         raise Blocked('review skill must be a readable canonical absolute path')
@@ -500,8 +519,19 @@ def review_round(args, scratch, detail):
     if report_dir == repo or repo in report_dir.parents:
         raise Blocked('reports must live outside the repository')
     report_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
-    report = report_dir / 'report.txt'
-    cli = command(engine, repo, args.model, args.effort, '', report, args.fast)[0]
+    extra = args.also_review_with
+    if len(extra) > 1 or set(extra) & {engine, route['implementer_engine']}:
+        raise Blocked('--also-review-with requires one engine distinct from reviewer and implementer')
+    if extra:
+        other = extra[0]
+        defaults = {'antigravity': 'gemini-4-neon-high', 'codex': 'gpt-6.3-astra', 'claude': 'sonnet'}
+        options = argparse.Namespace(**dict(vars(args), model=args.also_model or defaults[other],
+                                            effort=args.also_effort or 'high', fast=args.also_fast))
+        subdir = report_dir / other
+        # Validate the request before paying for either review. This does no CLI checks.
+        command(other, repo, options.model, options.effort, '', subdir / 'report.txt', options.fast)
+    elif args.also_model or args.also_effort or args.also_fast:
+        raise Blocked('additional reviewer settings require --also-review-with')
     env = os.environ.copy()
     for key in ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN',
                 'MAINTAINER_TOKEN', 'IMPLEMENTER_TOKEN', 'REVIEWER_TOKEN', 'BOOTSTRAP_TOKEN'):
@@ -525,15 +555,63 @@ def review_round(args, scratch, detail):
         pr = api(endpoint)
         if pr.get('state') != 'open' or pr['head']['sha'] != args.head:
             raise Blocked('PR is closed or its head moved')
-        current = resolve(pr=pr, commits=api(endpoint + '/commits', True), **route['resolution'])
-        if current != route:
+        commits = api(endpoint + '/commits', True)
+        if resolve(pr=pr, commits=commits, **route['resolution']) != route:
             raise Blocked('live route differs from the pinned route')
+        return pr, commits
 
-    def observed():
-        return review_evidence(api(endpoint + '/reviews', True), api(endpoint + '/comments', True),
-                               route['reviewer'], engine, args.head)
+    history, comments = [], []
 
-    fresh()
+    def one(selected, options, directory):
+        def observed():
+            nonlocal history, comments
+            history = pages(api(endpoint + '/reviews', True))
+            comments = pages(api(endpoint + '/comments', True))
+            return review_evidence(history, comments, selected['reviewer'],
+                                   selected['reviewer_engine'], args.head)
+
+        with reviewer_workspace(repo) as (scratch, detail):
+            return run_engine(options, repo, skill, directory, selected, env, fresh, observed,
+                              scratch, detail)
+
+    pr, commits = fresh()
+    primary = one(route, args, report_dir)
+    # Never lose submitted findings on a resume or a return to a previously
+    # reviewed SHA. Reading both reviews requires neither CLI.
+    for name in ENGINES - {engine, route['implementer_engine']}:
+        existing = review_evidence(history, comments, route['reviewer'], name, args.head)
+        if existing:
+            return combined_review(primary, dict(existing, reused=True, cli_version=None))
+    if not extra:
+        return primary
+
+    # Gate only new launches. A partial first round can finish on the same
+    # head, but restarting the loop on a later head cannot buy two reviews.
+    older = [r for r in history if r.get('commit_id') != args.head]
+    if any(prior_review_count(older, route['reviewer'], name) for name in ENGINES):
+        return primary
+    secondary = resolve(pr=pr, commits=commits,
+                        **dict(route['resolution'], requested_reviewer=other))
+    subdir.mkdir(mode=0o700)
+    try:
+        second = one(secondary, options, subdir)
+    except (Blocked, TimeoutError) as exc:
+        exc.detail = dict(getattr(exc, 'detail', {}), completed_review=primary['review_id'],
+                          completed_reused=primary['reused'], failed_engine=other)
+        raise
+    # Both proofs must still agree in the final snapshot. An edit or dismissal
+    # during the second launch invalidates the first proof.
+    current = review_evidence(history, comments, route['reviewer'], engine, args.head)
+    if not current or any(primary[k] != v for k, v in current.items()):
+        raise Blocked('primary review changed during the additional review')
+    return combined_review(primary, second)
+
+
+def run_engine(args, repo, skill, report_dir, route, env, fresh, observed, scratch, detail):
+    engine = route['reviewer_engine']
+    token = env['GH_TOKEN']
+    report = report_dir / 'report.txt'
+    cli = command(engine, repo, args.model, args.effort, '', report, args.fast)[0]
     evidence = observed()
     if evidence:
         fresh()
@@ -729,11 +807,16 @@ def first_match_main():
 
 
 def review_main():
-    parser = argparse.ArgumentParser(description='One independent review; never certifies CI/CLEAN')
+    parser = argparse.ArgumentParser(description='One review round, optionally two engines on the first head')
     for key in ('repo-root', 'skill', 'owner-repo', 'head', 'route', 'model', 'effort', 'report-dir'):
         parser.add_argument('--' + key, required=True)
     parser.add_argument('--pr', required=True, type=int)
     parser.add_argument('--fast', action='store_true')
+    parser.add_argument('--also-review-with', choices=sorted(ENGINES), action='append', default=[],
+                        help='add a distinct reviewer on the first reviewed head only')
+    parser.add_argument('--also-model')
+    parser.add_argument('--also-effort')
+    parser.add_argument('--also-fast', action='store_true')
     parser.add_argument('--timeout', type=int, default=1800)
     parser.add_argument('--slot-wait', type=float, default=7200)
     parser.add_argument('--review-slots', type=int)
@@ -743,7 +826,7 @@ def review_main():
     try:
         print(json.dumps(execute(args)))
     except TimeoutError as exc:
-        print(json.dumps(dict(status='SLOT_WAIT_TIMEOUT', reason=str(exc))))
+        print(json.dumps(dict(getattr(exc, 'detail', {}), status='SLOT_WAIT_TIMEOUT', reason=str(exc))))
         raise SystemExit(75)
     except (Blocked, OSError, ValueError, TypeError, KeyError, AttributeError, TimeoutError) as exc:
         print(json.dumps(dict(getattr(exc, 'detail', {}), status='BLOCKED', reason=str(exc))))

@@ -230,6 +230,23 @@ class ModeDefaultTests(ShellCase):
                 self.assertIn(expected, result.stderr)
 
     @each_shell
+    def test_extra_arguments_are_per_invocation_and_first_round_only(self, argv):
+        for engine, expected in [('', ''), ('antigravity', '--also-review-with antigravity '
+                                 '--also-model neon-pin --also-effort high'),
+                                 ('claude', '--also-review-with claude --also-model sonnet --also-effort medium'),
+                                 ('codex', '--also-review-with codex --also-model astra-pin '
+                                  '--also-effort xhigh --also-fast')]:
+            script = assignments(ALSO_REVIEW_WITH=engine, FAST_MODE='auto',
+                ANTIGRAVITY_BASE_MODEL='neon-pin', ANTIGRAVITY_BASE_EFFORT='high',
+                CLAUDE_BASE_MODEL='sonnet', CLAUDE_BASE_EFFORT='medium',
+                CODEX_MODEL='astra-pin', CODEX_EFFORT='xhigh')
+            script += 'for N in 1 2; do\n' + fence('FIRST_REVIEW_ARGS=()')
+            script += 'printf "%s\\n" "${FIRST_REVIEW_ARGS[*]}"\ndone\n'
+            result = subprocess.run([*argv, '-c', script], capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout.splitlines()), (0, [expected, '']),
+                             result.stderr)
+
+    @each_shell
     def test_engine_specific_defaults_and_overrides(self, argv):
         for engine, pinned, expected in [('claude', 'false', 'sonnet|medium'),
                                          ('antigravity', 'false', 'gemini-4-neon-high|high'),
@@ -281,6 +298,13 @@ class FirstReviewTriggerTests(ShellCase):
     def test_first_review_on_a_matching_path_escalates(self, argv):
         result = self.trigger(argv, ['bin/**'], ['README.md', 'bin/check-stack'])
         self.assert_route(result, 'bin/check-stack', 'gpt-6.3-astra', 'xhigh')
+
+    @each_shell
+    def test_extra_codex_risk_trigger_preserves_primary_pins(self, argv):
+        result = self.trigger(argv, ['bin/**'], ['bin/check-stack'], REVIEWER_ENGINE='antigravity',
+                              PRIMARY_MODEL='neon-pin', PRIMARY_EFFORT='low',
+                              MODEL_PINNED='true', EFFORT_PINNED='true')
+        self.assert_route(result, 'bin/check-stack', 'neon-pin', 'low')
 
     @each_shell
     def test_no_matching_path_uses_astra_high(self, argv):
