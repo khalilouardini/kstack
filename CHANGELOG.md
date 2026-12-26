@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+A repository with neither `orchestration/` nor a root `ORCHESTRATION.md` on fresh
+main is exempt from the graph publication gate, so `/next`, dispatch, `/land`,
+`/review-comments`, `/pr-loop` and `/investigate` run there without a graph. An
+unreadable main stays UNKNOWN. Scope, native blockers, approvals and release gates
+are unchanged, and `/wave` still requires graph evidence.
+
 Add `/weekly-report [project] [--user <identity>]` for a weekly delivery
 scorecard. Report GitHub and Linear contributions, chart merged PRs alongside
 closed issues, and show project-wide progress and eval gates against the weekly
