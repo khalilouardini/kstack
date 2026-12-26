@@ -55,30 +55,48 @@ def review_status(facts):
         counts[priority if priority in {'P0', 'P1', 'P2', 'P3'} else 'unknown'] += 1
         last[thread['id']] = replies[-1]['author'] if replies else None
     reviewer = facts['reviewer']
-    engine = facts.get('reviewer_engine', 'codex')
-    marker = re.compile(rf'<!-- {engine}-review head:([a-f0-9]{{40}}) -->')
-    valid = []
-    submitted = []
+    primary = facts.get('reviewer_engine', 'codex')
+    implementer = facts.get('implementer_engine')
+    supported = {'codex', 'claude', 'antigravity'}
+    extra = facts.get('also_review_with')
+    engines = {primary} if extra is None else {primary, extra}
+    # A verified second submission survives a resume without the flag.
+    if extra is None and implementer in supported:
+        engines.update(supported - {implementer})
+    marker = re.compile(r'<!-- ([\w-]+)-review head:([a-f0-9]{40}) -->')
+    valid, submitted = {}, {}
+    earlier_findings = []
     history = []
-    unknown_qualification = False
+    unknown_qualification = not engines <= supported or implementer in engines
     for review in reviews:
-        match = marker.search(review['body'])
+        matches = marker.findall(review['body'])
+        if len(matches) != 1:
+            continue
+        engine, sha = matches[0]
+        labels = re.findall(r'Review performed by ([\w-]+)', review['body'])
         conversation = review.get('surface') == 'conversation'
-        if (not match or f'Review performed by {engine.title()}' not in review['body']
+        if (engine not in engines or labels != [engine.title()]
                 or review['state'] not in {'COMMENTED', 'CHANGES_REQUESTED'}):
             continue
         commit = review.get('commit')
-        if commit != match[1] and not (conversation and commit is None):
+        if commit != sha and not (conversation and commit is None):
             continue
         if reviewer is None:
             unknown_qualification |= not conversation and commit == head
         if review['author'] != reviewer or reviewer is None:
             continue
-        history.append(match[1])
-        if match[1] == head:
-            valid.append(review)
+        history.append(sha)
+        if sha == head:
+            if engine in valid:
+                earlier_findings.extend(p for p in valid[engine]['findings'] if p in {'P0', 'P1', 'P2'})
+            valid[engine] = review
             if not conversation:
-                submitted.append(review)
+                submitted[engine] = review
+    review_ids = {name: item.get('id') for name, item in submitted.items()}
+    paired = extra is not None or any(name != primary for name in submitted)
+    incomplete_pair = paired and (
+        len(set(review_ids.values())) != 2 or not all(review_ids.values()))
+    unknown_qualification |= incomplete_pair
     agents = facts.get('agent_accounts', [reviewer])
     human_reviews = {
         review['author']: review for review in reviews
@@ -89,19 +107,15 @@ def review_status(facts):
     }
     human_states = {review['state'] for review in human_reviews.values()
                     if review.get('permission') in {'write', 'admin'}}
-    unknown_qualification |= any(review.get('permission') is None
-                                 for review in human_reviews.values())
-    earlier_findings = [priority for review in valid[:-1] for priority in review['findings']
-                        if priority in {'P0', 'P1', 'P2'}]
     assessment = 'unknown'
     if stable and complete and valid:
-        priorities = valid[-1]['findings']
+        priorities = [p for item in valid.values() for p in item['findings']]
         if any(p in priorities for p in ['P0', 'P1', 'P2']):
             assessment = 'findings present'
-        elif 'P3' in priorities:
-            assessment = 'P3-only'
-        else:
-            assessment = 'no P0–P2'
+        elif not unknown_qualification:
+            assessment = 'P3-only' if 'P3' in priorities else 'no P0–P2'
+    unknown_qualification |= any(review.get('permission') is None
+                                 for review in human_reviews.values())
     ci = facts['ci']
     if ci['mode'] == 'none':
         ci_status = 'missing'
@@ -126,11 +140,9 @@ def review_status(facts):
     clean_conditions = (assessment in ['no P0–P2', 'P3-only']
                         and (ci_status == 'success' or ci['mode'] == 'none'))
     submitted_review = bool(submitted or human_states)
-    current_blocking_review = 'CHANGES_REQUESTED' in human_states or (
-        bool(submitted) and (
-            submitted[-1]['state'] == 'CHANGES_REQUESTED'
-            or any(p in {'P0', 'P1', 'P2'} for p in submitted[-1]['findings'])
-        )
+    current_blocking_review = 'CHANGES_REQUESTED' in human_states or any(
+        item['state'] == 'CHANGES_REQUESTED' or any(p in {'P0', 'P1', 'P2'} for p in item['findings'])
+        for item in submitted.values()
     )
     blocking_review = (
         current_blocking_review or bool(earlier_findings)
@@ -153,6 +165,8 @@ def review_status(facts):
         holds.append('incomplete')
     if not submitted_review:
         holds.append('no current review evidence')
+    if incomplete_pair:
+        holds.append('incomplete review pair')
     if current_blocking_review:
         holds.append('current findings')
     if earlier_findings:
@@ -167,7 +181,7 @@ def review_status(facts):
         holds.append('draft')
     return dict(review=assessment, loop=loop, loop_head=loop_head, ci=ci_status,
                 counts=dict(counts), last_authors=last, history=history,
-                earlier_same_head_findings=earlier_findings,
+                earlier_same_head_findings=earlier_findings, review_ids=review_ids,
                 ledger_status='available' if facts['ledger_available'] else 'unavailable',
                 clean_conditions=clean_conditions, review_needed=review_needed,
                 merge_gate=review_needed == 'No' and not holds,

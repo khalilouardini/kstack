@@ -49,6 +49,63 @@ class InventoryCommand(unittest.TestCase):
 
 
 class ReviewRegression(unittest.TestCase):
+    def paired_reviews(self):
+        facts = next(case['facts'] for case in load_cases('reviews')
+                     if case['name'] == 'paired review with second engine summary blocker')
+        primary, second = facts['reviews'][0]['nodes']
+        second['findings'] = []
+        return facts, primary, second
+
+    def test_clear_pair_and_single_antigravity_review(self):
+        facts, _, second = self.paired_reviews()
+        self.assertTrue(review_status(facts)['merge_gate'])
+        del facts['also_review_with']
+        facts['reviewer_engine'] = 'antigravity'
+        facts['reviews'][0]['nodes'] = [second]
+        self.assertTrue(review_status(facts)['merge_gate'])
+
+    def test_unflagged_resume_keeps_other_review_only_at_matching_head(self):
+        facts, _, second = self.paired_reviews()
+        del facts['also_review_with']
+        second['findings'] = ['P1']
+        self.assertFalse(review_status(facts)['merge_gate'])
+        second['commit'] = 'b' * 40
+        second['body'] = second['body'].replace(facts['head'], second['commit'])
+        self.assertTrue(review_status(facts)['merge_gate'])
+
+    def test_later_clear_reviewer_does_not_erase_other_engine_holds(self):
+        facts, primary, second = self.paired_reviews()
+        for first, last in [(primary, second), (second, primary)]:
+            for update in [dict(findings=['P2']), dict(state='CHANGES_REQUESTED')]:
+                with self.subTest(engine=first['id'], update=update):
+                    facts['reviews'][0]['nodes'] = [dict(first, **update), last]
+                    result = review_status(facts)
+                    self.assertEqual(result['review_needed'], 'Yes · follow-up')
+                    self.assertFalse(result['merge_gate'])
+                    if 'findings' in update:
+                        self.assertEqual(result['review'], 'findings present')
+
+    def test_requested_pair_needs_both_submissions_even_with_human_approval(self):
+        facts, primary, second = self.paired_reviews()
+        approval = dict(author='human', human=True, state='APPROVED', body='',
+                        commit=facts['head'], permission='write')
+        for reviews in [[primary], [second], [primary, approval], [primary, dict(primary, id=103)]]:
+            facts['reviews'][0]['nodes'] = reviews
+            result = review_status(facts)
+            self.assertEqual(result['review'], 'unknown')
+            self.assertIn('incomplete review pair', result['holds'])
+            self.assertFalse(result['merge_gate'])
+
+    def test_second_review_must_have_its_own_verified_evidence(self):
+        facts, primary, second = self.paired_reviews()
+        for invalid in [dict(id=primary['id']), dict(author='copier'), dict(commit='b' * 40),
+                        dict(state='DISMISSED'), dict(surface='conversation'),
+                        dict(body=second['body'].replace('Antigravity', 'Codex')),
+                        dict(body=second['body'] + '\n' + primary['body'])]:
+            with self.subTest(invalid=invalid):
+                facts['reviews'][0]['nodes'] = [primary, dict(second, **invalid)]
+                self.assertFalse(review_status(facts)['merge_gate'])
+
     def test_reverse_route_claude_review_requires_the_resolved_actor_and_head(self):
         facts = load_cases('reviews')[0]['facts']
         facts.update(reviewer='claude-reviewer', reviewer_engine='claude')

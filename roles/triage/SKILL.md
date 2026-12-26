@@ -349,7 +349,7 @@ and escape any literal pipes.
   green check as a readiness recommendation. The maintainer authorizes merges
   separately.
 - **Review stage** names the current observed phase or latest verified review
-  outcome for every open scored PR. Include the reviewer engine when verified
+  outcome for every open scored PR. Name each verified reviewer engine
   and show the invocation's exact round and cap when known, for example
   `Codex loop · round 9/10 · Reviewing` or
   `Codex loop · round 10/10 · ROUNDS_EXHAUSTED`. Keep the known round if the cap

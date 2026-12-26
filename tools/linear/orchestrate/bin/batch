@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+from string import punctuation
 import sys
 import tempfile
 
@@ -47,34 +48,58 @@ def invalidate_release(track):
         track.pop(field, None)
 
 
+def review_findings(review, paired):
+    findings = review['findings']
+    require(isinstance(findings, list), 'missing findings')
+    rows = []
+    for finding in findings:
+        priority = finding['priority']
+        require(type(priority) is int and 0 <= priority <= 3, 'unknown severity')
+        title = ' '.join(string(finding, 'title').lower().split())
+        key = (string(finding, 'path'), title.rstrip(punctuation if paired else ' .!?:,'))
+        rows.append((key, priority))
+    status = 'FINDINGS' if any(p <= 2 for _, p in rows) else 'REVIEW_CLEAR'
+    require(review['status'] == status, 'contradictory verdict')
+    return rows
+
+
 def observe(track, event):
     """Use the verified run-review result. Re-reading a review never adds a round."""
     review = event['review']
     head, rid = sha(review), number(review, 'review_id')
     require(head == track['head'], 'stale review')
-    findings = review['findings']
-    require(isinstance(findings, list), 'missing findings')
-    priorities, keys = [], []
-    for finding in findings:
-        priority = finding['priority']
-        require(type(priority) is int and 0 <= priority <= 3, 'unknown severity')
-        priorities.append(priority)
-        title = ' '.join(string(finding, 'title').lower().split()).rstrip(' .!?:,')
-        keys.append((string(finding, 'path'), title))
-    worst = min(priorities, default=4)
-    require(review['status'] == ('FINDINGS' if worst <= 2 else 'REVIEW_CLEAR'),
-            'contradictory verdict')
-    signature = (rid, priorities, keys)
+    findings = review_findings(review, 'reviews' in review)
+    ids, receipts = (rid,), []
+    if 'reviews' in review:
+        pair = review['reviews']
+        require(isinstance(pair, list) and len(pair) == 2, 'expected two reviews')
+        ids = tuple(number(part, 'review_id') for part in pair)
+        require(ids[0] == rid and ids[1] != rid, 'invalid paired review IDs')
+        require(string(review, 'engine') == string(pair[0], 'engine') != string(pair[1], 'engine'),
+                'invalid paired review engines')
+        merged = {}
+        for part in pair:
+            require(sha(part) == head and 'reviews' not in part
+                    and part.get('reviewer') == review.get('reviewer'), 'mismatched paired review')
+            rows = review_findings(part, True)
+            receipts.append((part['engine'], rows))
+            for key, priority in rows:
+                merged[key] = min(priority, merged.get(key, 4))
+        require(findings == list(merged.items()), 'combined findings disagree with reviews')
+    signature = (ids, findings, receipts)
     if head in track['reviews']:
         require(track['reviews'][head] == signature, 'conflicting review at this head')
         if track['action'] == 'REVIEW':
             track['action'] = track['review_action']
         return
     require(track['action'] == 'REVIEW', 'bind the new head before reviewing')
-    require(all(v[0] != rid for v in track['reviews'].values()), 'review ID reused on another head')
+    require(all(set(ids).isdisjoint(v[0]) for v in track['reviews'].values()),
+            'review ID reused on another head')
     track['reviews'][head] = signature
     # Count distinct reviewed heads across resumes, even after a P0/P1 fix.
     track['rounds'] = len(track['reviews'])
+    priorities = [p for _, p in findings]
+    worst = min(priorities, default=4)
     if worst <= 1 or (worst == 2 and track['rounds'] == 1):
         action = 'FIX_AND_REREVIEW'
     elif findings:
