@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
+
 ## 0.5.0
 
 - Removed five skills and the publication workflow. `/next` checks scope,
