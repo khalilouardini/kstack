@@ -151,7 +151,8 @@ def review_evidence(reviews, comments, reviewer, engine, head):
     for line in finding_lines:
         if not re.match(r'^\s*(?:\d+\.\s+)?(?:\*\*)?\[P[^\]]*\]', line):
             continue
-        match = re.fullmatch(r'\d+\. \*\*\[P([0-3])\] (.+?)\*\* — `(.+?):\d+(?:-\d+)?`', line)
+        match = re.fullmatch(r'\d+\. \*\*\[P([0-3])\] (.+?)\*\* — `(.+?):\d+(?:-\d+)?`'
+                             r'(?: \(deleted line\))?', line)
         if not match:
             raise Blocked('malformed review finding; expected numbered priority/title/path:line')
         findings.append(dict(priority=int(match[1]), title=match[2], path=match[3]))

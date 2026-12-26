@@ -196,6 +196,25 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(value['status'], 'FINDINGS')
         self.assertEqual(value['findings'], [dict(priority=2, title='Fix this', path='file.py')])
 
+    def test_deleted_line_suffix_parses(self):
+        for citation in ['.claude/agents/role.md:2', '.claude/agents/role.md:2-9']:
+            finding = f'1. **[P2] Update the contract** — `{citation}` (deleted line)'
+            for body in [finding, f'### Findings\n\n{finding}\n\n### Overall assessment\nNeeds work.']:
+                with self.subTest(body=body):
+                    value = self.check([review(body=body)])
+                    self.assertEqual(value['status'], 'FINDINGS')
+                    self.assertEqual(value['findings'], [dict(
+                        priority=2, title='Update the contract', path='.claude/agents/role.md')])
+
+    def test_any_other_trailing_text_blocks(self):
+        for suffix in [' (deleted)', ' (deleted lines)', ' (Deleted line)', ' (deleted line).',
+                       ' (deleted line) (deleted line)', '  (deleted line)', '(deleted line)',
+                       ' deleted line', ' (new file)', ' and more', ' ']:
+            finding = f'1. **[P2] Update the contract** — `role.md:2`{suffix}'
+            for body in [finding, f'### Findings\n{finding}\n### Overall assessment\nNeeds work.']:
+                with self.subTest(body=body), self.assertRaisesRegex(rt.Blocked, 'malformed review finding'):
+                    self.check([review(body=body)])
+
     def test_clean_assessment_allows_trailing_sentence(self):
         value = self.check([review(body='### Overall assessment\nNo findings. Tests pass.\n'
                                        '[P3] is discussed here as context, not a finding.')])

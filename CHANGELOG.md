@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+`pr-loop` 0.15.1 accepts a numbered finding whose citation ends in
+` (deleted line)`, the form reviewers use for a file or line the PR deletes.
+Any other text after the citation still blocks as a malformed finding.
+`review-claude-pr` 0.8.2 states the accepted form.
+
 A repository with neither `orchestration/` nor a root `ORCHESTRATION.md` on fresh
 main is exempt from the graph publication gate, so `/next`, dispatch, `/land`,
 `/review-comments`, `/pr-loop` and `/investigate` run there without a graph. An
