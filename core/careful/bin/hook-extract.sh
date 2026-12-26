@@ -9,38 +9,53 @@
 # kept the broken one. Any future parsing fix lands here and reaches both hooks
 # by construction.
 
-# Emit the host and value together. In particular, never guess the host by
+# Emit host:cwd on one line, followed by the complete tool argument. Never guess the host by
 # looking for a substring in a shell command or a file's replacement text.
 _kstack_hook_parse() {
   if command -v python3 >/dev/null 2>&1; then
     python3 -c 'import json, sys
 data = json.load(sys.stdin)
 field, *aliases = sys.argv[1:]
+cwd = ""
 if "toolCall" in data or data.get("hookEventName") == "PreToolUse":
     print("antigravity:", end="")
-    args = data["toolCall"]["args"]
+    tool = data["toolCall"]
+    args = tool["args"]
     value = next((args.get(key) for key in aliases if args.get(key)), "")
+    required = ("run_command",) if field == "command" else ("edit_file", "write_file")
+    if not value and tool.get("name") in required:
+        sys.exit(1)
+    if "cwd" in data:
+        cwd = data["cwd"]
+        if not cwd.startswith("/") or "\n" in cwd or "\x00" in cwd:
+            sys.exit(1)
 else:
     print("claude:", end="")
     value = data.get("tool_input", {}).get(field, "")
 if not isinstance(value, str) or "\x00" in value:
     sys.exit(1)
-sys.stdout.write(value)' "$@" 2>/dev/null
+sys.stdout.write(cwd + "\n" + value)' "$@" 2>/dev/null
   elif command -v node >/dev/null 2>&1; then
     node -e '
 const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const [field, ...aliases] = process.argv.slice(1);
-let value;
+let value, cwd = "";
 if ("toolCall" in data || data.hookEventName === "PreToolUse") {
     process.stdout.write("antigravity:");
-    const args = data.toolCall.args;
+    const {name, args} = data.toolCall;
     value = aliases.map(key => args[key]).find(Boolean) || "";
+    const required = field === "command" ? ["run_command"] : ["edit_file", "write_file"];
+    if (!value && required.includes(name)) throw Error();
+    if ("cwd" in data) {
+        cwd = data.cwd;
+        if (!cwd.startsWith("/") || /[\n\x00]/.test(cwd)) throw Error();
+    }
 } else {
     process.stdout.write("claude:");
     value = (data.tool_input || {})[field] ?? "";
 }
 if (typeof value !== "string" || value.includes("\x00")) throw Error();
-process.stdout.write(value);' "$@" 2>/dev/null
+process.stdout.write(cwd + "\n" + value);' "$@" 2>/dev/null
   else
     return 1
   fi
@@ -56,14 +71,20 @@ kstack_hook_extract_field() {
     file_path) set -- file_path Path TargetFile AbsolutePath ;;
     *) return 1 ;;
   esac
-  parsed=$(printf '%s' "$payload" | _kstack_hook_parse "$@") || rc=1
+  # A sentinel protects the separator and trailing newlines from Bash.
+  parsed=$(printf '%s' "$payload" | _kstack_hook_parse "$@" && printf .) || rc=1
   case "$parsed" in
     antigravity:*) KSTACK_HOOK_FORMAT=antigravity ;;
     claude:*) [ "${KSTACK_HOOK_FORMAT:-}" != antigravity ] || return 1 ;;
     *) return 1 ;;
   esac
-  KSTACK_HOOK_VALUE="${parsed#*:}"
-  return "$rc"
+  [ "$rc" -eq 0 ] || return 1
+  parsed="${parsed#*:}"
+  KSTACK_HOOK_CWD="${parsed%%$'\n'*}"
+  parsed="${parsed#*$'\n'}"
+  KSTACK_HOOK_VALUE="${parsed%.}"
+  # The agent and the hook process can run in different directories.
+  KSTACK_HOOK_CWD=$(cd -P -- "${KSTACK_HOOK_CWD:-.}" 2>/dev/null && pwd -P) || return 1
 }
 
 # kstack_hook_json_string TEXT

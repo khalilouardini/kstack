@@ -50,6 +50,10 @@ def read_hooks(path: Path) -> dict:
 def merge(path: Path, entries: dict, uninstall: bool, dry_run: bool) -> str:
     existing = read_hooks(path)
     if uninstall:
+        # Registration names are shared across checkouts. Only remove our
+        # own generated commands, preserving a foreign or edited bundle.
+        if any(existing[key] != entries[key] for key in existing.keys() & entries.keys()):
+            return 'skipped'
         updated = {key: value for key, value in existing.items() if key not in entries}
     else:
         updated = {**existing, **entries}

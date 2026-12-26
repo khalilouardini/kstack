@@ -99,13 +99,16 @@ boundary.
 
 Two edges resolve the other way, both correctly:
 
-- A payload that parses but carries no `file_path` is a non-file tool — allowed.
+- A non-file tool without a path is allowed. Antigravity's `edit_file` and
+  `write_file` must supply a usable path or the guard denies the edit.
 - No state file at all means the boundary was never set — allowed. Absence of a
   boundary is not a boundary of zero size.
 
 ## Path resolution
 
-`file_path` is made absolute against the current directory, double slashes are
+Resolve relative paths against Antigravity's reported `cwd` when supplied.
+An unusable agent directory or unresolved parent traversal denies the edit.
+Otherwise use the hook directory for relative paths. Double slashes are
 squeezed, a trailing slash is dropped, and symlinks are resolved through the
 **final** component (bounded at 40 hops, cycle-safe) on both the file and the
 boundary. Resolving only the parent would let an in-boundary symlink whose

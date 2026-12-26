@@ -117,8 +117,9 @@ for `PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `PreInvocation` and
   `~/.gemini/config/hooks.json` (or the configured root) atomically. It
   reserves `kstack-careful` for `run_command` and `kstack-freeze` for
   `edit_file|write_file`. Inspect with `--dry-run`. An ordinary install leaves
-  hook configuration alone. `--uninstall` removes the two entries and owned
-  skill links, preserving other hooks.
+  hook configuration alone. `--uninstall` removes owned links and this
+  checkout's hook bundle. A changed or foreign bundle is reported and left
+  intact. A skipped install leaves the recorded stack root unchanged.
 - For workspace-only enforcement, use the symlink install without `--with-hooks`
   and merge the same [generated entries](antigravity_hooks.py) into the trusted
   workspace's `.agents/hooks.json`. Run `python3 hosts/antigravity_hooks.py` to

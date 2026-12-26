@@ -213,6 +213,10 @@ antigravity_hooks() {
   if [ "$UNINSTALL" -eq 1 ]; then set -- "$@" --uninstall; fi
   if [ "$DRY" -eq 1 ]; then set -- "$@" --dry-run; fi
   action=$(python3 "$REPO/hosts/antigravity_hooks.py" "$@") || return 1
+  if [ "$action" = skipped ]; then
+    row skipped hooks.json "registrations differ from this checkout — left alone"
+    return
+  fi
   row "$action" hooks.json "kstack-careful, kstack-freeze in $CONFIG_DIR/hooks.json"
 }
 
@@ -245,7 +249,7 @@ if [ "$UNINSTALL" -eq 0 ]; then
       row skipped hooks.json "resolve skipped skills before registering hooks"
     fi
   fi
-  if [ "$DRY" -eq 0 ]; then
+  if [ "$DRY" -eq 0 ] && [ "$COUNT_SKIPPED" -eq 0 ]; then
     mkdir -p "$STATE_DIR"
     printf '%s\n' "$REPO" > "$STATE_DIR/stack-root"
   fi
@@ -265,7 +269,7 @@ fi
 
 printf '\nhost=%s  dest=%s\n' "$HOST" "$DEST"
 printf 'repo=%s\n' "$REPO"
-if [ "$UNINSTALL" -eq 0 ] && [ "$DRY" -eq 0 ]; then
+if [ "$UNINSTALL" -eq 0 ] && [ "$DRY" -eq 0 ] && [ "$COUNT_SKIPPED" -eq 0 ]; then
   printf 'stack-root recorded at %s/stack-root\n' "$STATE_DIR"
 fi
 printf '%d unchanged, %d changed, %d skipped' "$COUNT_OK" "$COUNT_CHANGED" "$COUNT_SKIPPED"

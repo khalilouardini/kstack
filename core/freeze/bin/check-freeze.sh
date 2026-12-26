@@ -93,7 +93,7 @@ fi
 case "$FILE_PATH" in
   /*) ;; # already absolute
   *)
-    FILE_PATH="$(pwd)/$FILE_PATH"
+    FILE_PATH="$KSTACK_HOOK_CWD/$FILE_PATH"
     ;;
 esac
 
@@ -127,9 +127,13 @@ _resolve_path() {
   _base="$(basename "$_p")"
   _tail="$_base"
   while [ ! -d "$_dir" ] && [ "$_dir" != "/" ] && [ "$_dir" != "." ]; do
+    [ ! -L "$_dir" ] || return 1  # dangling ancestor
     _tail="$(basename "$_dir")/$_tail"
     _dir="$(dirname "$_dir")"
   done
+  # A creator can make a missing parent before walking back out through ..
+  # Never use an unresolved parent traversal in a boundary prefix check.
+  case "/$_tail/" in */../*) return 1 ;; esac
   _dir="$(cd -P "$_dir" 2>/dev/null && pwd -P)" || return 1
   # At the filesystem root both dirname and basename are "/", so the naive
   # join produced "///" and the prefix test then rejected every real path --

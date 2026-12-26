@@ -98,6 +98,22 @@ class InstallerTests(Fixture):
         self.assertEqual(link.readlink(), self.repo / 'core/careful')
         self.assertTrue(target.is_dir())
 
+    def test_other_checkout_cannot_take_over_root_or_uninstall_guards(self):
+        self.install('--with-hooks')
+        saved = self.hooks.read_bytes()
+        owner = self.repo
+        self.repo = self.home / 'second checkout'
+        shutil.copytree(owner, self.repo)
+        self.install('--with-hooks', code=1)
+        self.assertEqual((self.state / 'stack-root').read_text().strip(), str(owner))
+        self.install('--uninstall', code=1)
+        self.assertEqual(self.hooks.read_bytes(), saved)
+        self.assertEqual((self.skills / 'freeze').readlink(), owner / 'core/freeze')
+        self.install('--with-hooks', '--force')
+        self.assertNotEqual(self.hooks.read_bytes(), saved)
+        self.install('--uninstall')
+        self.assertEqual(json.loads(self.hooks.read_text()), {})
+
     def test_real_directory_and_file_always_preserved(self):
         directory = self.skills / 'freeze'
         directory.mkdir(parents=True)
@@ -194,14 +210,39 @@ class HookTests(Fixture):
         outside = self.home / 'elsewhere'
         outside.mkdir()
         (self.allowed / 'link').symlink_to(outside)
+        (self.allowed / 'dangling').symlink_to(outside / 'missing')
         (self.allowed / 'final').symlink_to(outside / 'new file')
         for host in ['antigravity', 'claude']:
             self.hook('freeze', 'project files/new/file', None, host)
-            for target in ['link/new', 'final', 'link/../escaped', '../escape', '../"quote"\nfile']:
+            for target in ['link/new', 'final', 'link/../escaped', '../escape', '../"quote"\nfile',
+                           'missing/../../outside/new', 'dangling/new']:
                 with self.subTest(host=host, path=target):
                     self.hook('freeze', str(self.allowed / target), 'deny', host)
         self.boundary.unlink()
         self.hook('freeze', str(outside), None, 'antigravity')
+
+    def test_agent_working_directory_controls_relative_paths_and_git(self):
+        self.verify_cwd()
+
+    def verify_cwd(self):
+        subprocess.run(['git', 'init', '-q', str(self.allowed)], check=True, env=self.env)
+        subprocess.run(['git', '-C', str(self.allowed), 'symbolic-ref', 'refs/remotes/origin/HEAD',
+                        'refs/remotes/origin/main'], check=True, env=self.env)
+
+        def call(skill, cwd, name, expected, **args):
+            data = {'toolCall': {'name': name, 'args': args}, 'cwd': str(cwd)}
+            self.check_hook([str(ROOT / 'core' / skill / 'bin' / f'check-{skill}.sh')],
+                            json.dumps(data), expected, 'antigravity')
+        call('freeze', self.allowed, 'write_file', None, Path='new')
+        call('freeze', self.state, 'edit_file', 'deny', Path='project files/new')
+        call('freeze', '../relative', 'write_file', 'deny', Path='project files/new')
+        call('freeze', self.home / 'missing', 'edit_file', 'deny', Path='project files/new')
+        call('careful', self.allowed, 'run_command', 'deny', CommandLine='git push -f origin main')
+        for bad in [None, False, '']:
+            call('freeze', self.home, 'write_file', 'deny', Path=bad)
+        call('freeze', self.home, 'edit_file', 'deny')
+        call('careful', self.home, 'run_command', 'ask')
+        call('freeze', self.home, 'run_command', None, CommandLine='echo ok')
 
     def test_legacy_antigravity_file_fields(self):
         for alias in ['TargetFile', 'AbsolutePath']:
@@ -224,8 +265,10 @@ class HookTests(Fixture):
     def test_node_parser_without_python(self):
         commands = self.home / 'commands'
         commands.mkdir()
-        for name in ['node', 'bash', 'dirname', 'basename', 'cat', 'tr', 'awk', 'grep', 'head', 'sed']:
+        for name in ['node', 'bash', 'dirname', 'basename', 'cat', 'tr', 'awk', 'grep', 'head', 'sed', 'git']:
             (commands / name).symlink_to(shutil.which(name))
+        self.env['PATH'] = str(commands)
+        self.verify_cwd()
         for host in ['claude', 'antigravity']:
             self.hook('careful', 'rm -rf /', 'deny', host, PATH=str(commands))
             self.hook('freeze', '/outside', 'deny', host, PATH=str(commands))

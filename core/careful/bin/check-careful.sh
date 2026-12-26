@@ -212,14 +212,14 @@ _kstack_git_subcommand_is_push() {
       # Full branch path (slashed defaults like release/2.0 stay intact) and
       # FIXED-STRING token comparison — never interpolate a branch name into
       # an ERE (metacharacters would over/under-match).
-      _DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|^refs/remotes/origin/||' || true)
+      _DEFAULT_BRANCH=$(git -C "$KSTACK_HOOK_CWD" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|^refs/remotes/origin/||' || true)
       # Many worktrees and fresh clones lack the origin/HEAD symbolic ref —
       # without a fallback the HIGH tier would be silently inert exactly where
       # agents run. Probe the two conventional defaults.
       if [ -z "$_DEFAULT_BRANCH" ]; then
-        if git show-ref --verify -q refs/remotes/origin/main 2>/dev/null; then
+        if git -C "$KSTACK_HOOK_CWD" show-ref --verify -q refs/remotes/origin/main 2>/dev/null; then
           _DEFAULT_BRANCH="main"
-        elif git show-ref --verify -q refs/remotes/origin/master 2>/dev/null; then
+        elif git -C "$KSTACK_HOOK_CWD" show-ref --verify -q refs/remotes/origin/master 2>/dev/null; then
           _DEFAULT_BRANCH="master"
         fi
       fi
@@ -247,7 +247,7 @@ _kstack_git_subcommand_is_push() {
         if [ "$_TARGETS_DEFAULT" -eq 0 ] && printf '%s' "$CMD" | grep -qE '^[[:space:]]*git[[:space:]]+push([[:space:]]+(-f|--force))*[[:space:]]*$' 2>/dev/null; then
           # Bare `git push --force` (force flags only, no remote/ref): targets
           # the current branch's upstream — the default branch only when ON it.
-          _CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || true)
+          _CURRENT_BRANCH=$(git -C "$KSTACK_HOOK_CWD" branch --show-current 2>/dev/null || true)
           [ -n "$_CURRENT_BRANCH" ] && [ "$_CURRENT_BRANCH" = "$_DEFAULT_BRANCH" ] && _TARGETS_DEFAULT=1
         fi
         if [ "$_TARGETS_DEFAULT" -eq 1 ]; then
