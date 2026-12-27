@@ -67,6 +67,22 @@ class InstallerTests(Fixture):
             self.install('--with-hooks', host=host, code=2)
         self.assertFalse((self.state / 'stack-root').exists())
 
+    def test_managed_install_blocks_manual_changes_even_with_custom_state(self):
+        managed = self.home / '.kstack'
+        managed.mkdir()
+        (managed / 'active').symlink_to(managed / 'release')
+        self.install('--dry-run', '--with-hooks')
+        self.install('--with-hooks', code=2)
+        self.install('--force', host='claude', code=2)
+        self.install(host='codex', code=2)
+        self.assertFalse(self.config.exists())
+        self.assertFalse((self.state / 'stack-root').exists())
+        self.skills.mkdir(parents=True)
+        link = self.skills / 'careful'
+        link.symlink_to(self.repo / 'core/careful')
+        self.install('--uninstall', code=2)
+        self.assertTrue(link.is_symlink())
+
     def test_default_destination_live_edits_and_plain_uninstall(self):
         self.env.pop('ANTIGRAVITY_CONFIG_DIR')
         directory = self.home / '.gemini/config'

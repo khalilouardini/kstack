@@ -147,6 +147,57 @@ class InstallationStatus(unittest.TestCase):
         self.assertEqual(info['directory'], str(custom / 'skills'))
         self.assertEqual(info['current'], 2)
 
+    def managed_links(self):
+        self.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+        release = self.state / 'releases/one'
+        release.mkdir(parents=True)
+        (release / 'source').symlink_to(self.root)
+        (self.state / 'active').symlink_to(release)
+        (self.state / 'current').symlink_to(self.state / 'active/source')
+        (self.state / 'stack-root').write_text(str(self.state / 'current'))
+        shared = self.home / '.agents/skills'
+        shared.mkdir(parents=True)
+        for name, path in self.canonical.items():
+            (shared / name).symlink_to(path.parent)
+        return shared
+
+    def test_managed_hosts_share_links_and_detect_duplicates(self):
+        shared = self.managed_links()
+        self.assertIn('duplicate host entry', self.audit()['hosts']['codex']['issues'][0]['reason'])
+        (self.codex / 'skills').rename(self.codex / 'retired')
+        result = self.audit()
+        self.assertEqual(result['shared_status'], 'CURRENT')
+        self.assertEqual(result['hosts']['antigravity']['current'], 2)
+        (shared / 'example-one').unlink()
+        self.assertEqual(self.audit()['shared_status'], 'NEEDS_ATTENTION')
+
+    def test_managed_hosts_require_complete_directories(self):
+        shared = self.managed_links()
+        (self.codex / 'skills').rename(self.codex / 'retired')
+        for directory in [shared, self.home / '.claude/skills']:
+            with self.subTest(directory=directory):
+                retired = directory.rename(directory.with_name('retired'))
+                self.assertEqual(self.audit()['shared_status'], 'NEEDS_ATTENTION')
+                retired.rename(directory)
+
+    def test_managed_antigravity_detects_duplicate_links_and_stale_hooks(self):
+        self.managed_links()
+        (self.codex / 'skills').rename(self.codex / 'retired')
+        self.assertEqual(self.audit()['hosts']['antigravity']['hooks']['status'], 'ABSENT')
+        manual = self.links(self.config)
+        for config in (self.config, self.home / 'custom config'):
+            result = module.audit(self.root, self.home, self.codex, self.state, [], [], config)
+            info = result['hosts']['antigravity']
+            self.assertIn('duplicate host entry', info['issues'][0]['reason'])
+        manual.rename(self.config / 'retired')
+        hooks = self.config / 'hooks.json'
+        stale = module.bundle(self.base / 'old checkout')
+        hooks.write_text(json.dumps(stale))
+        result = self.audit()
+        self.assertEqual(result['shared_status'], 'NEEDS_ATTENTION')
+        self.assertEqual(result['hosts']['antigravity']['hooks']['status'], 'NEEDS_ATTENTION')
+        self.assertEqual(json.loads(hooks.read_text()), stale)
+
     def test_dirty_source_does_not_certify_current(self):
         (self.root / 'uncommitted.txt').write_text('preserve this')
         result = self.audit()

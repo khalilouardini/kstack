@@ -1,7 +1,61 @@
-# Hosts — Claude Code, Codex and Google Antigravity
+# Host integration
 
-These are the adapters provided by this checkout. Check active skills and hooks
-in the host before relying on them.
+## Managed installation on macOS
+
+Use `bin/kstack-sync install` once, followed by `~/.kstack/bin/kstack-sync enable`.
+This trusts the maintainer of GitHub main to supply code, including the
+validation scripts run as your user. Requires Git with unattended access to
+the origin, Python 3.10+ and Node for the complete gate. The per-user agent
+`local.kstack.sync` runs on login and every 300 seconds while logged in.
+It checks the upstream SHA, clones a changed main into staging, requires
+fast-forward ancestry and a clean tree, runs `python3 bin/check-stack` and
+checks main again. One symlink selects the validated release. Failed checks
+leave the last working version available. Releases are retained locally.
+Development branches and other Git worktrees are independent.
+
+| Host | Personal skills | Personal instructions with `--share-instructions` |
+|---|---|---|
+| Claude Code | `~/.claude/skills` | `~/.claude/CLAUDE.md` |
+| Codex | `~/.agents/skills` | `~/.codex/AGENTS.md` |
+| Antigravity App and CLI | `~/.agents/skills` | `~/.gemini/AGENTS.md` |
+
+Links resolve to one skill directory for each name. Roles and helper scripts
+come from `~/.kstack/current`. Older releases use a managed `/update-stack`
+adapter so a repair cannot run the old in-place procedure. Only Claude Code
+uses the skill's hook frontmatter here. Other hosts get prompt-level guidance
+and use their own tools and permissions. Existing host settings, including
+disabled skills, remain in effect. Restart a session if it cached an old path.
+Standalone Antigravity IDE and cloud environments require separate setup.
+
+### Migration and maintenance
+
+- If you installed Antigravity manually, review
+  `bin/install --host antigravity --uninstall --dry-run` in the recorded
+  checkout with the original configuration directory. To migrate, run it
+  again without `--dry-run` and check for skipped entries. This removes
+  the checkout's own links and hook registrations. The managed installer
+  uses the shared skill directory and leaves Antigravity hooks unconfigured.
+- To migrate a manual installation, pass `--adopt "$(cat ~/.kstack/stack-root)"`
+  on install. Only exact Claude links and matching generated Codex pointers
+  qualify. Custom files or conflicting names stop the migration.
+- With `--share-instructions`, read the existing personal files first. Their
+  combined text applies to all three hosts. Originals and adopted adapters
+  move to a private directory under `~/.kstack/backups`. Edit the shared
+  `~/.kstack/AGENTS.md` directly. Keep host-only permissions in host settings.
+- `~/.kstack/bin/kstack-sync status` verifies the release and links and reports
+  the last attempt. Counts describe installed files. Check the host UI for
+  enabled skills. `sync` checks GitHub immediately and repairs missing links.
+  Inspect `~/.kstack/last-sync.json`, `sync.log` and `failed-check.log` on failure.
+- To pause across logins, use
+  `launchctl bootout gui/$(id -u)/local.kstack.sync` and move
+  `~/Library/LaunchAgents/local.kstack.sync.plist` outside LaunchAgents.
+  Run `~/.kstack/bin/kstack-sync enable` to recreate it and resume.
+- The controller at `~/.kstack/bin/kstack-sync` is installed separately from
+  the skills. To upgrade the controller itself, review the new script and
+  install it with `install -m 700 bin/kstack-sync ~/.kstack/bin/kstack-sync`.
+  Keep a copy of the prior script until the next successful check.
+
+## Manual installation for Claude Code, Codex and Antigravity
 
 | | `claude` (Claude Code) | `codex` (Codex CLI) | `antigravity` (Google Antigravity / `agy`) |
 |---|---|---|---|
@@ -14,7 +68,7 @@ in the host before relying on them.
 | Tool vocabulary | `Read`, `Bash`, `Edit`, `Write` | name the capability | `run_command`, `read_file`, `edit_file`, `write_file` |
 | Regeneration after an edit | none | regenerate on frontmatter change | none for skill edits, refresh changed hook registrations |
 
-## Install
+### Manual installers
 
 **`claude`** — `bin/install` creates one symlink per skill from
 `~/.claude/skills/<name>` to the canonical directory (`core/<name>/`,
@@ -53,7 +107,7 @@ destination is a separate implementation change.
 Project skills take precedence under kstack's routing policy. Codex can display
 duplicate names, so explicitly select or read the project contract when both exist.
 
-## Refresh after a merge
+### Manual refresh after a merge
 
 Invoke `/update-stack` to update the recorded root in
 `${KSTACK_STATE:-$HOME/.kstack}/stack-root` from the remote default branch and
@@ -113,17 +167,19 @@ Antigravity ignores `hooks:` in skill frontmatter. It has [native hooks](https:/
 for `PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `PreInvocation` and
 `PostInvocation`. Without active registration the guards are **prompt-level**.
 
-- `bin/install --host antigravity --with-hooks` merges two named entries in
+- For a manual installation, `bin/install --host antigravity --with-hooks`
+  merges two named entries in
   `~/.gemini/config/hooks.json` (or the configured root) atomically. It
   reserves `kstack-careful` for `run_command` and `kstack-freeze` for
   `edit_file|write_file`. Inspect with `--dry-run`. An ordinary install leaves
   hook configuration alone. `--uninstall` removes owned links and this
   checkout's hook bundle. A changed or foreign bundle is reported and left
   intact. A skipped install leaves the recorded stack root unchanged.
-- For workspace-only enforcement, use the symlink install without `--with-hooks`
-  and merge the same [generated entries](antigravity_hooks.py) into the trusted
-  workspace's `.agents/hooks.json`. Run `python3 hosts/antigravity_hooks.py` to
-  print the bundle for this checkout. It uses absolute paths and Bash on Unix.
+- For workspace hooks, run `python3 hosts/antigravity_hooks.py` from the
+  checkout or `~/.kstack/current`. Review the [generated entries](antigravity_hooks.py)
+  and merge them into the trusted workspace's `.agents/hooks.json`. The
+  entries use Bash and absolute paths to the specific release. Regenerate
+  them after changing releases. Managed installs already supply the skills.
   Inspect active hooks with `/hooks` in the CLI.
 - Registered hooks run across sessions, including before invoking either skill.
   The command guard always checks matching calls. The edit guard checks a

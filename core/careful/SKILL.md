@@ -31,8 +31,8 @@ and honors the returned decision. Nothing about this depends on the model
 choosing to comply.
 
 **Hook-enforced on Antigravity only with an active `kstack-careful` registration.**
-Use `bin/install --host antigravity --with-hooks` or the workspace
-`.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Use the workspace `.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Manual installations can also use `bin/install --host antigravity --with-hooks`.
 Check `/hooks` for the `run_command` matcher. Antigravity ignores skill
 frontmatter hooks. Registered commands run across sessions. User and workspace
 hooks **fail open** on crash, timeout, nonzero exit or invalid protojson.

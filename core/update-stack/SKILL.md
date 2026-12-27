@@ -1,7 +1,7 @@
 ---
 name: update-stack
-version: 0.2.0
-description: Update the installed kstack checkout from main, refresh installed Claude Code, Codex and Antigravity adapters, and report stale links and project-local copies. Use when asked to "update kstack", "reinstall kstack", "refresh the shared skills", or "/update-stack [--check]". (kstack)
+version: 0.3.0
+description: Check or repair kstack for Claude Code, Codex and Antigravity, or refresh a manual installation. Use when asked to "update kstack", "reinstall kstack", "refresh the shared skills", or "/update-stack [--check]". (kstack)
 ---
 
 # update-stack — refresh shared skills after changes land
@@ -13,9 +13,15 @@ needs refreshing across projects. Invoke `/update-stack`; use `/update-stack
 --check` for read-only status. In an established kstack conversation, "reinstall
 gstack" means this workflow; do not substitute another upstream project.
 
-This is a manually invoked update. It creates no watcher, schedule, merge hook
-or project-local copies. A merged PR is not automatically installed. The default
-refreshes installed hosts through the existing installer.
+**Managed installation.** If `~/.kstack/active` is a symlink or the recorded
+root is `~/.kstack/current`, run `~/.kstack/bin/kstack-sync status` for
+`--check`, or `~/.kstack/bin/kstack-sync sync` for an explicit refresh.
+Report the result and stop here, including on failure. Status shows local
+evidence from the last sync. The login agent normally checks every five
+minutes. Never run the manual installer over a managed installation.
+
+**Manual installation.** The rest of this workflow is for installations
+without automatic updates.
 
 ## Find the installed source, not the invoking worktree
 

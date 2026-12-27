@@ -74,8 +74,8 @@ on `Edit` and `Write`; the harness runs `bin/check-freeze.sh` before each call
 and honors a `deny`. The model's cooperation is not part of the mechanism.
 
 **Hook-enforced on Antigravity only with an active `kstack-freeze` registration.**
-Use `bin/install --host antigravity --with-hooks` or the workspace
-`.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Use the workspace `.agents/hooks.json` bundle in [host support](../../hosts/HOSTS.md#hooks).
+Manual installations can also use `bin/install --host antigravity --with-hooks`.
 Verify the edit and write matcher in `/hooks`. Antigravity ignores skill
 frontmatter hooks. Its user and workspace hooks **fail open** on crash,
 timeout, nonzero exit or invalid protojson. Denial requires valid JSON and

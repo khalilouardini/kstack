@@ -61,6 +61,7 @@ flowchart LR
       dispatch["/dispatch-implementation"]
       dispatch -->|Authorized 2–3 ticket batch| orchestrate["/orchestrate"]
       investigate["/investigate"]
+      testAudit["/unit-test-audit"]
       controls["/careful · /freeze · /unfreeze"]
       explain["/explain-diff-html"]
       summarize["/summarize-change"]
@@ -97,7 +98,7 @@ flowchart LR
     classDef phase fill:#ddeeec,stroke:#1d6a63,color:#16292b
     classDef stopStyle fill:#f6dee5,stroke:#a04360,color:#16292b
     class router route
-    class spec,next,triage,intake,creator,roles,dispatch,orchestrate,investigate,controls,explain,summarize,preview,produce,respond,loop,landSkill,updateStack,health,retro,titles,labels,steward,audit,weekly phase
+    class spec,next,triage,intake,creator,roles,dispatch,orchestrate,investigate,testAudit,controls,explain,summarize,preview,produce,respond,loop,landSkill,updateStack,health,retro,titles,labels,steward,audit,weekly phase
     class human stopStyle
 ```
 
@@ -119,7 +120,7 @@ flowchart TB
     config --> identities["GitHub identities + issue_prefix"]
     config --> workspace["workspace_contract"]
 
-    core --> coreSkills["router · investigate · careful<br/>freeze · unfreeze · explain-diff-html<br/>summarize-change · update-stack"]
+    core --> coreSkills["router · investigate · unit-test-audit<br/>careful · freeze · unfreeze<br/>explain-diff-html · summarize-change · update-stack"]
     gates --> gatedCore["land · health"]
     scope --> roleSkills["spec · triage<br/>four role contracts"]
     identities --> githubSkills["review skills · delivery-retro<br/>session-titles · pr-label-sweep"]
@@ -140,7 +141,7 @@ flowchart TB
 | Tier | Core dependency | Skills |
 |---|---|---|
 | Router | Local files | [`/stack`](../router/stack/SKILL.md) |
-| Core | Git + local filesystem | [`/investigate`](../core/investigate/SKILL.md), [`/careful`](../core/careful/SKILL.md), [`/freeze`](../core/freeze/SKILL.md), [`/unfreeze`](../core/unfreeze/SKILL.md), [`/explain-diff-html`](../core/explain-diff-html/SKILL.md), [`/summarize-change`](../core/summarize-change/SKILL.md), [`/land`](../core/land/SKILL.md), [`/health`](../core/health/SKILL.md), [`/update-stack`](../core/update-stack/SKILL.md) |
+| Core | Git + local filesystem | [`/investigate`](../core/investigate/SKILL.md), [`/unit-test-audit`](../core/unit-test-audit/SKILL.md), [`/careful`](../core/careful/SKILL.md), [`/freeze`](../core/freeze/SKILL.md), [`/unfreeze`](../core/unfreeze/SKILL.md), [`/explain-diff-html`](../core/explain-diff-html/SKILL.md), [`/summarize-change`](../core/summarize-change/SKILL.md), [`/land`](../core/land/SKILL.md), [`/health`](../core/health/SKILL.md), [`/update-stack`](../core/update-stack/SKILL.md) |
 | Roles | `scope_doc` | [`/spec`](../roles/spec/SKILL.md), [`/triage`](../roles/triage/SKILL.md), [`product-manager`](../roles/product-manager.md), [`tech-lead`](../roles/tech-lead.md), [`designer`](../roles/designer.md), [`qa`](../roles/qa.md) |
 | GitHub | `gh`, a local preview environment and a browser | [`/show-me`](../tools/github/show-me/SKILL.md) |
 | GitHub | `gh`; review identities and CI policy where required | [`/review-claude-pr`](../tools/github/review-claude-pr/SKILL.md), [`/review-comments`](../tools/github/review-comments/SKILL.md), [`/pr-loop`](../tools/github/pr-loop/SKILL.md), [`/triage-watch`](../tools/github/triage-watch/SKILL.md), [`/delivery-retro`](../tools/github/delivery-retro/SKILL.md), [`/session-titles`](../tools/github/session-titles/SKILL.md), [`/pr-label-sweep`](../tools/github/pr-label-sweep/SKILL.md) |

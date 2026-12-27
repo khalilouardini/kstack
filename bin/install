@@ -55,6 +55,12 @@ if [ "$WITH_HOOKS" -eq 1 ] && [ "$HOST" != antigravity ]; then
   exit 2
 fi
 
+# kstack-sync uses HOME even when a manual installation overrides KSTACK_STATE.
+if [ "$DRY" -eq 0 ] && { [ -L "$HOME/.kstack/active" ] || [ -L "$STATE_DIR/active" ]; }; then
+  echo "Managed installation detected. Use $HOME/.kstack/bin/kstack-sync sync." >&2
+  exit 2
+fi
+
 ROWS=()
 COUNT_OK=0
 COUNT_CHANGED=0
