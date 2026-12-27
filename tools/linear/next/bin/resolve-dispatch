@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+'use strict';
+// Read only the consuming project's dispatch block as JSON (null if absent).
+// Select a request. Only the destination host can resolve and verify it.
+const {readFileSync} = require('node:fs');
+const {parseArgs} = require('node:util');
+
+try {
+  const entry = {type: 'string', multiple: true};
+  const {values} = parseArgs({options: {executor: entry, model: entry, effort: entry}});
+  const config = JSON.parse(readFileSync(0, 'utf8')) ?? {};
+  if (typeof config !== 'object' || Array.isArray(config)) throw Error('expected a dispatch object');
+  const keys = ['implementation_engine', 'implementation_model', 'implementation_effort'];
+  for (const key of Object.keys(config)) {
+    if (!keys.includes(key)) throw Error('unknown dispatch key ' + JSON.stringify(key));
+  }
+  const sources = {};
+  function resolve(flag, key, fallback) {
+    const args = values[flag];
+    if (args?.length > 1) throw Error('duplicate --' + flag);
+    const source = args ? '--' + flag : config[key] != null ? 'dispatch.' + key : 'default';
+    sources[flag] = source;
+    const value = args?.[0] ?? config[key] ?? fallback;
+    if (value !== null && (typeof value !== 'string' || !value || value.trim() !== value ||
+        /^-|[\x00-\x1f\x7f]/.test(value))) throw Error('invalid ' + source);
+    return value;
+  }
+  const executor = resolve('executor', 'implementation_engine', 'claude');
+  if (!['claude', 'codex', 'antigravity'].includes(executor)) throw Error('invalid ' + sources.executor);
+  const model = resolve('model', 'implementation_model', null);
+  const effort = resolve('effort', 'implementation_effort', 'high');
+  console.log(JSON.stringify({executor, model, effort, sources}));
+} catch (error) {
+  console.error('Dispatch blocked: ' + error.message);
+  process.exitCode = 2;
+}

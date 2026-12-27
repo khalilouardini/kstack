@@ -7,15 +7,22 @@
   issue and reads Plan Check replies before edits. Unversioned roadmap archives
   retain their original eval checks.
 
+- `/unit-test-audit` checks for test bloat and reliability issues. Use `--fix` to apply verified changes to tests and fixtures.
+
 - Added an optional macOS updater with validated releases, shared instructions
   and skill discovery for Claude Code, Codex and the Antigravity App and CLI.
 
 - `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
+- `bin/kstack-telemetry` reports local PR-loop and batch review churn in Markdown
+  or JSON. `delivery-retro` 0.2.0 accepts it as optional context for matched windows.
 
 ## 0.5.0
 
 - Removed five skills and the publication workflow. `/next` checks scope,
   native Linear blockers and file overlaps directly. Roadmap creation stays.
+- `/next` accepts project defaults and per-run overrides for the implementation
+  executor, model and effort. Unverifiable settings block dispatch.
+  `/pr-loop` reports remaining blockers separately when its round budget ends.
 - `/pr-loop` announces a two-round default, adjustable with `--max-rounds`.
   Paperwork belongs in Questions unless a changed validator, governance script
   or contract schema has a concrete defect.

@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Summarize local review evidence without contacting a forge or updating state."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+import runpy
+import statistics
+import string
+
+
+# Use the journal's pure replay function. Calling its CLI would create a lock file.
+BATCH = Path(__file__).resolve().parents[1] / 'tools/linear/orchestrate/bin/batch'
+REPLAY = runpy.run_path(str(BATCH))['replay']
+KEY = re.compile(r'([\w.-]+-[\w.-]+)-(\d+)')
+ROUND = re.compile(r'(?:^|[.-])round-?\d+(?:[.-].*)?\.json$')
+URL = re.compile(r'https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/#?].*)?')
+PHASES = ('acquiring', 'holding', 'releasing', 'released', 'abandoned')
+BUCKETS = ('code', 'scripts', 'tests', 'docs/governance', 'archived_data', 'other')
+KEYWORDS = ('governance', 'waiver', 'admission', 'roadmap', 'tracker', 'graph',
+            'orchestration', 'publication', 'reconciliation', 'paperwork')
+ACCEPTED = 'ACCEPTED_WITH_FOLLOWUPS'
+
+
+def bucket(path):
+    path = Path(path.lower())
+    parts = set(path.parts[:-1])
+    if 'archived_data' in parts:
+        return 'archived_data'
+    if parts & {'test', 'tests', '__tests__', 'specs'} or re.search(
+            r'^test_|[._](test|spec)\.', path.name):
+        return 'tests'
+    if parts & {'docs', 'governance', 'orchestration', '.agents', '.claude'} or path.suffix in {
+            '.md', '.mdx', '.rst'}:
+        return 'docs/governance'
+    if parts & {'scripts', 'bin'} or path.suffix in {'.sh', '.bash', '.ps1'}:
+        return 'scripts'
+    if parts & {'src', 'lib', 'app'} or path.suffix in {
+            '.py', '.js', '.ts', '.tsx', '.jsx', '.mjs', '.cjs', '.html', '.css', '.vue',
+            '.rb', '.go', '.rs', '.java', '.c', '.h', '.cpp', '.cs', '.swift', '.kt', '.php'}:
+        return 'code'
+    return 'other'
+
+
+def percent(n, total):
+    return round(100 * n / total, 2) if total else None
+
+
+def distribution(values):
+    data = sorted(values)
+    return dict(median=statistics.median(data) if data else None,
+                p75=data[math.ceil(.75 * len(data)) - 1] if data else None,
+                max=data[-1] if data else None)
+
+
+def instant(value):
+    parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if parsed.tzinfo is None:
+        raise ValueError('expected a timestamp with a UTC offset')
+    return parsed.astimezone(timezone.utc)
+
+
+def finding_key(path, title):
+    return path, ' '.join(title.lower().split()).rstrip(string.punctuation).rstrip()
+
+
+def round_key(path, review):
+    # A saved run-review can live under a checkpoints directory with no PR in its name.
+    url = URL.fullmatch(review.get('review_url') or '')
+    if url:
+        return f'{url[1]}-{url[2]}'.lower(), int(url[3])
+    for part in path.parts:
+        match = re.fullmatch(r'([\w.-]+-[\w.-]+)-(\d+)(?:[.-](?:inv\d+-)?round.*|\.checkpoints|-run)?', part)
+        if match:
+            return match[1].lower(), int(match[2])
+    raise ValueError('missing PR binding')
+
+
+class Scorecard:
+    def __init__(self, project, days, until, keywords):
+        self.project = project.lower() if project else None
+        self.end = until
+        self.start = until - timedelta(days=days) if days else None
+        self.keywords = keywords
+        self.warnings = Counter()
+        self.ledger = defaultdict(set)
+        self.empty = set()
+        self.reports = defaultdict(set)
+        self.holds = Counter()
+        self.batches = self.started = self.accepted = 0
+        self.merged = set()
+        self.arbitrations = self.repairs = 0
+        self.reviewed_heads = defaultdict(set)
+        self.severity = Counter()
+        self.batch_findings = []
+
+    def selected(self, project):
+        return not self.project or project.lower() == self.project
+
+    def in_window(self, record):
+        if self.start is None:
+            return True
+        stamp = next((record.get(field) for field in
+                      ('timestamp', 'submitted_at', 'started_at', 'updated_at', 'created_at', 'at')
+                      if record.get(field)), None)
+        try:
+            return self.start <= instant(stamp) < self.end
+        except (ValueError, AttributeError, TypeError, OverflowError):
+            self.warnings['records without a usable timestamp excluded by --days'] += 1
+            return False
+
+    def read_ledger(self, path, key):
+        if not self.selected(key[0]) or not self.in_window({}):
+            return
+        lines = path.read_text(encoding='utf-8').splitlines()
+        if not lines:
+            self.empty.add(key)
+        for line in lines:
+            match = re.fullmatch(r'([\da-f]{7,40})\t([^|\t]+)\|(.+)', line)
+            if not match:
+                self.warnings['unrecognized ledger rows skipped'] += 1
+                continue
+            self.ledger[key].add((match[1], *finding_key(match[2], match[3])))
+
+    def read_round(self, path, review):
+        if review.get('status') in ('BLOCKED', 'SLOT_WAIT_TIMEOUT'):
+            return
+        key = round_key(path, review)
+        if not self.selected(key[0]) or not self.in_window(review):
+            return
+        if (review.get('status') not in ('FINDINGS', 'REVIEW_CLEAR')
+                or not re.fullmatch(r'[\da-f]{40}', review['head'])
+                or not isinstance(review['findings'], list)):
+            raise ValueError('invalid review')
+        rows = set()
+        actionable = False
+        for item in review['findings']:
+            if type(item['priority']) is not int or item['priority'] not in range(4):
+                raise ValueError('invalid priority')
+            actionable |= item['priority'] <= 2
+            if not isinstance(item['path'], str) or not item['path'] or not item['title'].strip():
+                raise ValueError('invalid finding')
+            rows.add((review['head'], *finding_key(item['path'], item['title'])))
+        if (review['status'] == 'FINDINGS') != actionable:
+            raise ValueError('contradictory review status')
+        self.reports[key].update(rows)
+
+    def read_batch(self, events, tracks):
+        repo = events[0]['repo'].casefold()
+        self.batches += 1
+        self.started += len(tracks)
+        verdicts = {}
+        for event in events:
+            kind = event['event']
+            if kind == 'review':
+                review = event['review']
+                heads = self.reviewed_heads[repo, event['pr']]
+                if review['head'] in heads:
+                    continue
+                heads.add(review['head'])
+                for finding in review['findings']:
+                    self.severity[finding['priority']] += 1
+                    self.batch_findings.append((finding['path'], finding['title']))
+            elif kind == 'arbitrate':
+                self.arbitrations += 1
+            elif kind == 'repair':
+                self.repairs += 1
+            elif kind == 'release':
+                # A refreshed plan can release the same head again. A later
+                # release without a verdict supersedes the earlier acceptance.
+                verdicts[event['issue']] = event.get('verdict')
+            elif kind == 'merged':
+                key = (repo, event['pr'])
+                if key in self.merged:
+                    self.warnings['duplicate PR merges skipped'] += 1
+                    continue
+                self.merged.add(key)
+                self.accepted += verdicts[event['issue']] == ACCEPTED
+
+    def read_journals(self, directory):
+        # The same dispatch may have a backup or a shorter saved prefix.
+        # Validate before choosing a snapshot so a broken copy cannot hide a
+        # valid one. Never use filesystem times to resolve divergent histories.
+        snapshots = {}
+        conflicts = set()
+        for path in sorted(directory.glob('*/batch.json')):
+            if path.is_symlink() or path.parent.is_symlink():
+                continue
+            try:
+                events = json.loads(path.read_text(encoding='utf-8'))
+                start = events[0]
+                if not self.selected(start['repo'].replace('/', '-')) or not self.in_window(start):
+                    continue
+                tracks = REPLAY(events)['tracks']
+                key = json.dumps(start, sort_keys=True)
+                if key in snapshots:
+                    previous = snapshots[key][0]
+                    common = min(len(previous), len(events))
+                    if previous[:common] != events[:common]:
+                        conflicts.add(key)
+                        continue
+                    self.warnings['duplicate journal snapshots skipped'] += 1
+                    if len(events) <= len(previous):
+                        continue
+                snapshots[key] = events, tracks
+            except (ValueError, OSError, AttributeError, KeyError, TypeError, IndexError):
+                self.warnings['unsupported, invalid or unreadable batch journals skipped'] += 1
+        for key, (events, tracks) in snapshots.items():
+            if key in conflicts:
+                self.warnings['dispatches with conflicting histories excluded'] += 1
+            else:
+                self.read_batch(events, tracks)
+
+    def read(self, state):
+        loop = state / 'pr-loop'
+        for path in sorted(loop.rglob('*')):
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(loop)
+            if re.search(r'\.bak(?:-|\.|$)', path.name):
+                continue
+            stem = path.name.removesuffix('.ci-hold.json')
+            match = KEY.fullmatch(stem) if path.parent == loop else None
+            try:
+                if match:
+                    key = match[1].lower(), int(match[2])
+                    if path.name == stem:
+                        self.read_ledger(path, key)
+                    elif self.selected(key[0]):
+                        hold = json.loads(path.read_text(encoding='utf-8'))
+                        if hold['phase'] not in PHASES:
+                            raise ValueError('unknown CI phase')
+                        if self.in_window(hold):
+                            self.holds[hold['phase']] += 1
+                elif path.name == 'run-review.json' or ROUND.search(path.name):
+                    if path.name.endswith(('.route.json', '.hold.json')):
+                        continue
+                    self.read_round(relative, json.loads(path.read_text(encoding='utf-8')))
+            except (ValueError, OSError, AttributeError, KeyError, TypeError):
+                self.warnings['invalid or unreadable PR records skipped'] += 1
+        self.read_journals(state / 'orchestrate')
+
+    def signal(self, findings):
+        paths = Counter(bucket(path) for path, _ in findings)
+        hits = sum(any(word in f'{path} {title}'.lower() for word in self.keywords)
+                   for path, title in findings)
+        return dict(findings=len(findings), paths={k: paths[k] for k in BUCKETS},
+                    heuristic_matches=hits, heuristic_pct=percent(hits, len(findings)))
+
+    def result(self):
+        # A ledger is touched before review. An empty file alone proves nothing.
+        prs = self.ledger.keys() | self.reports.keys()
+        findings, counts = [], []
+        for key in prs:
+            rows = self.ledger.get(key, set()) | self.reports.get(key, set())
+            counts.append(len(rows))
+            findings.extend((path, title) for _, path, title in rows)
+        fix_heads = [len({row[0] for row in rows}) for rows in self.ledger.values()]
+        confirmed_empty = (self.empty & self.reports.keys()) - self.ledger.keys()
+        fix_heads.extend([0] * len(confirmed_empty))
+        rounds = [len(heads) for heads in self.reviewed_heads.values()]
+        merged = len(self.merged)
+        quick_merges = sum(len(self.reviewed_heads[key]) <= 2 for key in self.merged)
+        loop = dict(prs_reviewed=len(prs), with_findings_pct=percent(sum(map(bool, counts)), len(prs)),
+                    findings_per_pr=distribution(counts), fix_heads_per_pr=distribution(fix_heads),
+                    answered_prs=len(self.ledger), prs_with_ledger=len(fix_heads),
+                    unconfirmed_empty_ledgers=len(self.empty - prs),
+                    ci_hold_phases=dict(sorted(self.holds.items())), signal=self.signal(findings))
+        batch = dict(batches=self.batches, tracks_started=self.started, tracks_merged=merged,
+                     merged_pct=percent(merged, self.started), prs_reviewed=len(rounds),
+                     rounds=sum(rounds), median=statistics.median(rounds) if rounds else None,
+                     mean=round(statistics.mean(rounds), 2) if rounds else None,
+                     max=max(rounds, default=None), merged_within_two_pct=percent(quick_merges, merged),
+                     severity={f'P{i}': self.severity[i] for i in range(4)}, arbitrations=self.arbitrations,
+                     accepted_with_followups=self.accepted, repairs=self.repairs,
+                     signal=self.signal(self.batch_findings))
+        warnings = [f'{n} {name}' for name, n in sorted(self.warnings.items())]
+        if not prs and not self.batches:
+            warnings.append('No review or batch data in scope.')
+        window = dict(start=self.start.isoformat(), end=self.end.isoformat()) if self.start else None
+        return dict(pr_loop=loop, orchestrate=batch, warnings=warnings, window=window)
+
+
+def display(value, suffix=''):
+    return 'unavailable' if value is None else f'{value}{suffix}'
+
+
+def markdown(report):
+    loop, batch = report['pr_loop'], report['orchestrate']
+    print('# kstack review telemetry')
+    if report['window']:
+        print("\nUTC window [{start}, {end}) · batches by start time".format(**report['window']))
+    print()
+    print('| Evidence | Observation |\n|---|---|')
+    print(f"| PR loop | {loop['prs_reviewed']} evidenced PRs · "
+          f"{display(loop['with_findings_pct'], '%')} with findings · "
+          f"{loop['unconfirmed_empty_ledgers']} unconfirmed empty ledgers excluded |")
+    for label, stats in [('Findings per PR', loop['findings_per_pr']),
+                         (f"Fix heads per reviewed PR with ledger (n={loop['prs_with_ledger']})", loop['fix_heads_per_pr'])]:
+        print(f"| {label} | median {display(stats['median'])} · p75 {display(stats['p75'])} · "
+              f"max {display(stats['max'])} |")
+    phases = ' · '.join(f'{n} {phase}' for phase, n in loop['ci_hold_phases'].items())
+    print(f"| Saved CI snapshots | {phases or 'unavailable'} |")
+    print(f"| Orchestration | {batch['batches']} batches · {batch['tracks_merged']}/{batch['tracks_started']} "
+          f"tracks merged ({display(batch['merged_pct'], '%')}) |")
+    print(f"| {batch['rounds']} rounds across {batch['prs_reviewed']} PRs | "
+          f"median {display(batch['median'])} · mean {display(batch['mean'])} · max {display(batch['max'])} · "
+          f"{display(batch['merged_within_two_pct'], '%')} of merges in ≤2 rounds |")
+    print('| Batch severity | ' + ' · '.join(f'{k} {v}' for k, v in batch['severity'].items()) + ' |')
+    print(f"| Journal events | {batch['arbitrations']} explicit arbitrations · "
+          f"{batch['accepted_with_followups']} merges marked {ACCEPTED} · "
+          f"{batch['repairs']} repairs requiring CI rehold |")
+    for name, section in [('Loop', loop), ('Batch', batch)]:
+        signal = section['signal']
+        counts = ' · '.join(f'{k} {v}' for k, v in signal['paths'].items())
+        print(f"| {name} findings ({signal['findings']}) | {counts} |")
+        print(f"| {name} paperwork heuristic | {signal['heuristic_matches']} matched "
+              f"({display(signal['heuristic_pct'], '%')}) |")
+    print('\nFix heads count answered ledger SHAs, including prose replies. Sources overlap.')
+    if loop['unconfirmed_empty_ledgers']:
+        print('Excluding empty ledgers can bias the observed finding rate upward.')
+    for warning in report['warnings']:
+        print(f'\n**Warning** — {warning}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--state-dir', type=Path, default=os.getenv('KSTACK_STATE') or '~/.kstack')
+    parser.add_argument('--project', metavar='OWNER-REPO', help='exact ledger prefix or matching journal repository')
+    parser.add_argument('--days', type=int, help='rolling days of dated reports, holds and batch starts')
+    parser.add_argument('--until', help='exclusive ISO timestamp with UTC offset for --days (default now)')
+    parser.add_argument('--keyword', action='append', help='replace the paperwork substrings, repeat for each '
+                        'case-insensitive path/title match (defaults to ' + ', '.join(KEYWORDS) + ')')
+    parser.add_argument('--json', action='store_true', help='write machine-readable aggregates')
+    args = parser.parse_args()
+    if (args.days is not None and args.days <= 0) or (args.until and not args.days):
+        parser.error('expected a positive --days for date filtering')
+    if args.project is not None and not re.fullmatch(r'[\w.-]+-[\w.-]+', args.project):
+        parser.error('expected --project OWNER-REPO')
+    keywords = [word.strip().lower() for word in args.keyword or KEYWORDS]
+    if '' in keywords:
+        parser.error('--keyword cannot be empty')
+    try:
+        until = instant(args.until) if args.until else datetime.now(timezone.utc)
+        score = Scorecard(args.project, args.days, until, keywords)
+    except (ValueError, OverflowError):
+        parser.error('invalid date window, use an ISO timestamp with a UTC offset')
+    score.read(args.state_dir.expanduser())
+    report = score.result()
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        markdown(report)
+
+
+if __name__ == '__main__':
+    main()

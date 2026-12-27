@@ -2,7 +2,7 @@
 
 # kstack
 
-A shared harness for Claude Code, Codex and Antigravity with 28 installable skills and
+A shared harness for Claude Code, Codex and Antigravity with 29 installable skills and
 four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
@@ -114,6 +114,7 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Optionally coordinates 2–3 named `/next` tickets in the Claude Desktop parent through plan checks, review and verified merges in triage order | Prompt-level, requires explicit batch and merge authorization |
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
+| [`/unit-test-audit`](core/unit-test-audit/SKILL.md) | Reports redundant, brittle, flaky or slow unit tests. Use `--fix` to repair tests and fixtures while preserving coverage. | prompt-level |
 | [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code) |
 | [`/freeze`](core/freeze/SKILL.md) · [`/unfreeze`](core/unfreeze/SKILL.md) | Restricts Edit/Write to one directory; shell writes remain possible | **hook** (Claude Code) |
 | [`/explain-diff-html`](core/explain-diff-html/SKILL.md) | Self-contained interactive page teaching a change, validator-gated | bundled validator |
@@ -180,6 +181,11 @@ Use `/next` for a recommendation and `/dispatch-implementation` to start a
 ticket. Review the plan before building, then use `/land` to open a PR and
 `/pr-loop` for independent review.
 
+Set [dispatch](tools/linear/next/references/dispatch.md) in `.agents/stack.yml`
+to choose the implementation executor, model and effort for `/next`. Override
+any setting for one invocation with `--executor`, `--model` or `--effort`.
+Review model and effort have separate settings.
+
 For an explicitly authorized batch of two or three tickets, the Claude Desktop
 parent can run `/orchestrate`. It checks each plan and supervises each child's
 `/land` and `/pr-loop --orchestrated`. After round two it immediately
@@ -205,6 +211,38 @@ and writes a proposal with PR intent, current-head CI/review evidence, and
 merge lanes. `/triage-watch` opens the live table for both projects and refreshes
 their GitHub status and merge plan. These workflows leave the merge decision to
 the maintainer.
+
+### Inspect review churn
+
+Run [`bin/kstack-telemetry`](bin/kstack-telemetry) for a read-only local
+scorecard. Use `--json` for scripting, `--project owner-repo` for one repository
+and `--state-dir PATH` to override `${KSTACK_STATE:-$HOME/.kstack}`.
+`--days N` uses dated reports, CI snapshots and whole batches by start time,
+ending at the current time or an exclusive `--until` ISO timestamp. Undated
+records (including ledgers) are excluded with a warning. File times are ignored.
+
+The loop counts PRs with answered ledger entries or saved review results.
+Empty ledgers alone cannot establish a review, so the finding rate can skew
+high. Only saved results survive scratch cleanup and can supply dated loop
+evidence. Findings are distinct by PR, head, path and normalized title. Fix
+heads count distinct answered SHAs, including prose replies. A confirmed
+review with an empty ledger contributes zero. Missing ledgers are unknown.
+P75 uses nearest rank.
+
+Batch rounds count each reviewed head once per PR across selected dispatches.
+Copies with identical start records use the longest consistent journal.
+The report warns when it skips conflicting histories or whole journals the
+current [batch helper](tools/linear/orchestrate/bin/batch) cannot replay.
+This excludes older batches outside the two-to-three-ticket limit and those
+with dependent fixes or explicit second-round arbitration. Only explicit
+arbitration events and final acceptance verdicts count. Automatic arbitration
+adds no event. A repair revokes a release. A saved CI phase alone cannot
+prove a rehold.
+
+Path buckets and paperwork matches are heuristics. Repeat `--keyword` to replace
+the default case-insensitive path and title substrings listed by `--help`.
+The two sources overlap. Avoid adding their counts or treating them as delivery
+scores.
 
 ## What this stack refuses
 

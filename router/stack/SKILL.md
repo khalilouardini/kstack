@@ -1,6 +1,6 @@
 ---
 name: stack
-version: 0.15.0
+version: 0.16.0
 description: Router for the kstack skill suite — sends a request to the right skill across decide, build, review, land, and operate, and disambiguates the review and decide clusters. Use when asked to "route this", "which stack skill fits this?", "what should I use for this", or "/stack". Proactively suggest when a request matches a stack skill's purpose and the right one is not obvious. (kstack)
 ---
 
@@ -67,8 +67,11 @@ adapter, or read `roles/<role>.md` and follow it in-session.
 - "start this ticket", "tackle ISSUE-123", "dispatch this issue", "begin work
   on this Linear ticket" → invoke `/dispatch-implementation`
 - "debug this", "why is this broken", "it was working yesterday", "this
-  doesn't work", a pasted stack trace, a 500, a failing test → invoke
+  doesn't work", a pasted stack trace, a 500, a specific failing test → invoke
   `/investigate`
+- "audit the unit tests", "find test bloat", "clean up redundant tests",
+  "audit and fix flaky tests" → invoke `/unit-test-audit [path] [--fix]`
+  (preserve the scope and use `--fix` only when edits are requested)
 - "be careful", "safety mode", "careful mode", "prod mode", "we're touching
   production" → invoke `/careful`
 - "freeze edits", "restrict edits to <dir>", "only edit this folder", "lock the

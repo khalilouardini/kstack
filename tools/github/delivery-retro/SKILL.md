@@ -1,6 +1,6 @@
 ---
 name: delivery-retro
-version: 0.1.0
+version: 0.2.0
 description: Assess whether a period of engineering work was fruitful, against the previous period of equal length, from GitHub (and optionally tracker) evidence — delivered outcomes, flow, quality, focus, review effectiveness. Never commits, changed lines, or merged-PR count as a standalone score. Read-only; ends with one bounded experiment. Use when asked "was this week fruitful?", "engineering retro", "what did we ship this week", or "/delivery-retro --days 7". (kstack)
 ---
 
@@ -391,6 +391,14 @@ active gate" is the finding; whether that was right is the owner's call, and
 there are weeks where it was.
 
 ## 6. Review effectiveness
+
+Optionally compare local review churn with
+[`bin/kstack-telemetry`](../../../bin/kstack-telemetry). Run
+`bin/kstack-telemetry --project <owner-repo> --days N --until <to> --json`
+from the stack root for each equal UTC window, using its exclusive end.
+Label batch results by start cohort. Carry forward missing timestamps,
+unavailable values and the limits of the paperwork heuristic. Keep this
+context separate from GitHub findings, code changes and merge evidence.
 
 - **Reviews performed** in the window, and by whom (human vs bot identity).
 - **Actionable findings produced** — findings that led to a code change, as
