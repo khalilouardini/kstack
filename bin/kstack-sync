@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Manage local kstack releases independently of development checkouts (macOS)."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+REMOTE = 'https://github.com/khalilouardini/kstack.git'
+LABEL = 'local.kstack.sync'
+HOME = Path.home()
+STATE = HOME / '.kstack'
+ACTIVE = STATE / 'active'
+CURRENT = STATE / 'current'
+COMMAND = STATE / 'bin/kstack-sync'
+PLIST = HOME / f'Library/LaunchAgents/{LABEL}.plist'
+HOSTS = {'.claude/skills': 'Claude Code', '.agents/skills': 'Codex + Antigravity App/CLI'}
+RULES = ['.codex/AGENTS.md', '.claude/CLAUDE.md', '.gemini/AGENTS.md']
+MANAGED_SKILL = """---
+name: update-stack
+version: 1.0.0
+description: Check or repair the automatic kstack installation for Claude Code, Codex and Antigravity. Use for /update-stack or /update-stack --check. (kstack)
+---
+
+# Automatic kstack updates
+
+## When to invoke
+
+Run `~/.kstack/bin/kstack-sync status` for --check. This is local evidence.
+Run `~/.kstack/bin/kstack-sync sync` for an explicit update or repair.
+Report the command's result and any conflicts. The per-user launch agent
+normally refreshes the installation every five minutes. Never run the manual
+installer or change development branches to refresh a managed installation.
+"""
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def exists(path):
+    return path.is_symlink() or path.exists()
+
+
+def atomic(path, data=None, *, target=None, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        entry = Path(tmp) / 'entry'
+        if target is not None:
+            entry.symlink_to(target)
+        else:
+            entry.write_bytes(data)
+            entry.chmod(mode)
+        entry.replace(path)
+
+
+def git(directory, *args):
+    cmd = ['git', '-C', directory, *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                          env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0'})
+    require(proc.returncode == 0, proc.stderr.strip() or f'git {args[0]} failed')
+    return proc.stdout.strip()
+
+
+def main_sha():
+    row = git(STATE, 'ls-remote', '--exit-code', REMOTE, 'refs/heads/main').split()
+    require(len(row) == 2 and re.fullmatch('[0-9a-f]{40}', row[0]) and row[1] == 'refs/heads/main',
+            'cannot identify upstream main')
+    return row[0]
+
+
+def verify_source(root, sha):
+    require(git(root, 'remote', 'get-url', 'origin') == REMOTE and
+            git(root, 'rev-parse', 'HEAD') == sha and git(root, 'branch', '--show-current') == 'main',
+            f'unexpected release identity at {root}')
+    require(not git(root, 'status', '--porcelain', '--untracked-files=all'),
+            f'preserving modified release at {root}')
+    for role in ['product-manager', 'designer', 'tech-lead', 'qa']:
+        require((root / 'roles' / (role + '.md')).is_file(), f'missing role: {role}')
+
+
+def catalog(root):
+    result = {}
+    for tier in ('router', 'core', 'roles', 'tools'):
+        for file in sorted((root / tier).rglob('SKILL.md')):
+            name = file.parent.name
+            require(re.fullmatch('[a-z0-9][a-z0-9-]*', name) and name not in result
+                    and file.resolve() == file and file.read_text().startswith(f'---\nname: {name}\n'),
+                    f'invalid, linked or duplicate skill: {file}')
+            result[name] = file.parent
+    require('stack' in result and 'update-stack' in result, 'incomplete release')
+    return result
+
+
+def stage(sha, previous):
+    (STATE / 'releases').mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=STATE / 'releases', prefix='.stage-') as folder:
+        scratch = Path(folder)
+        validate(scratch, sha, previous)
+        release = scratch.with_name(sha[:12] + '.' + scratch.name[7:])
+        scratch.rename(release)
+    return release
+
+
+def validate(release, sha, previous):
+    root = release / 'source'
+    git(release, 'clone', '--quiet', '--single-branch', '--branch', 'main', REMOTE, 'source')
+    verify_source(root, sha)
+    if previous:
+        git(root, 'merge-base', '--is-ancestor', previous, sha)
+    log = release / 'check.log'
+    with log.open('w') as out, tempfile.TemporaryDirectory() as temp:
+        env = dict(os.environ, CODEX_HOME=temp + '/codex', KSTACK_STATE=temp + '/state',
+                   PYTHONDONTWRITEBYTECODE='1')
+        result = subprocess.run([sys.executable, 'bin/check-stack'], cwd=root, env=env,
+                                stdout=out, stderr=subprocess.STDOUT, timeout=600)
+        if result.returncode:
+            failed = STATE / 'failed-check.log'
+            atomic(failed, log.read_bytes())
+            raise ValueError(f'validation failed, see {failed}')
+    verify_source(root, sha)
+    require(main_sha() == sha, 'main moved during validation, will retry')
+
+
+def targets(release):
+    skills = catalog(release / 'source')
+    # Older upstream revisions describe an incompatible in-place git update.
+    if 'kstack-sync' not in (skills['update-stack'] / 'SKILL.md').read_text():
+        skills['update-stack'] = STATE / 'managed/update-stack'
+    return skills
+
+
+def link_matches(path, target):
+    return path.is_symlink() and path.readlink() == target
+
+
+def live():
+    if not exists(ACTIVE):
+        return None, None
+    require(ACTIVE.is_symlink(), f'foreign path: {ACTIVE}')
+    release = ACTIVE.resolve(strict=True)
+    require(release.parent == STATE / 'releases', f'foreign release: {release}')
+    sha = (release / 'revision').read_text().strip()
+    verify_source(release / 'source', sha)
+    return release, sha
+
+
+def plan(release, shared):
+    """Own only exact managed symlinks. Check every collision before writing."""
+    wanted = targets(release)
+    links = {CURRENT: ACTIVE / 'source'}
+    stale = []
+    if shared:
+        links.update({HOME / item: STATE / 'AGENTS.md' for item in RULES})
+    for name, source in wanted.items():
+        links[release / 'skills' / name] = source
+    for folder in HOSTS:
+        base = HOME / folder
+        require(base.resolve() == base, f'redirected skills directory: {base}')
+        for name in wanted:
+            links[base / name] = ACTIVE / 'skills' / name
+        if base.is_dir():
+            for child in base.iterdir():
+                if child.name not in wanted and link_matches(child, ACTIVE / 'skills' / child.name):
+                    stale.append(child)
+    for name in wanted:
+        for folder in ['.codex/skills', '.gemini/config/skills']:
+            path = HOME / folder / name
+            require(not exists(path), f'duplicate host skill: {path}')
+    missing = {}
+    for path, target in links.items():
+        if not link_matches(path, target):
+            require(not exists(path), f'preserving foreign entry: {path}')
+            missing[path] = target
+    return wanted, missing, stale
+
+
+def audit(release, shared):
+    wanted, missing, stale = plan(release, shared)
+    require(not missing and not stale, f'link drift: missing={list(missing)}, stale={stale}')
+    for name, target in wanted.items():
+        for folder in HOSTS:
+            file = HOME / folder / name / 'SKILL.md'
+            require(file.resolve(strict=True) == target / 'SKILL.md', f'wrong target: {file}')
+    if shared:
+        require((STATE / 'AGENTS.md').is_file(), 'missing shared instructions')
+    require((STATE / 'stack-root').read_text().strip() == str(CURRENT), 'incorrect stack-root')
+    return {host: len(wanted) for host in HOSTS.values()}
+
+
+def activate(release, old, shared):
+    _, missing, stale = plan(release, shared)
+    record = STATE / 'stack-root'
+    before = record.read_bytes() if record.exists() else None
+    require(not record.is_symlink() and (before is None or before.decode().strip() == str(CURRENT)),
+            f'foreign root record: {record}')
+    made, removed = {}, {}
+    try:
+        for path, target in missing.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(target)
+            made[path] = target
+        if old != release:
+            atomic(ACTIVE, target=release)
+        if before is None:
+            atomic(record, (str(CURRENT) + '\n').encode())
+        for path in stale:
+            target = ACTIVE / 'skills' / path.name
+            require(link_matches(path, target), f'changed during update: {path}')
+            path.unlink()
+            removed[path] = target
+        return audit(release, shared)
+    except Exception:
+        if old != release and link_matches(ACTIVE, release):
+            if old:
+                atomic(ACTIVE, target=old)
+            else:
+                ACTIVE.unlink()
+        if before is None and record.exists() and record.read_text().strip() == str(CURRENT):
+            record.unlink()
+        for path, target in removed.items():
+            path.symlink_to(target)
+        for path, target in made.items():
+            if link_matches(path, target):
+                path.unlink()
+        raise
+
+
+RULE_TEXT = """# Shared kstack installation
+
+Use `~/.kstack/current` for shared skills, helpers and the four role contracts in
+`roles/`. Read the relevant project rules first. Where a repository uses
+`CLAUDE.md` without `AGENTS.md`, read that project file for its shared rules.
+For projects with `.agents/stack.yml`, use the kstack router when choosing a
+workflow. Prefer the current worktree's domain skills in `.agents/skills/` or
+`.claude/skills/` over global copies. Outside Claude Code, skip Claude-only
+sections. Verify host hooks and permissions separately.
+
+This Mac updates automatically. Use `~/.kstack/bin/kstack-sync status` to inspect
+the installation and `~/.kstack/bin/kstack-sync sync` to repair it. Older guides
+may refer to a development checkout or manual installer. Use the managed command
+for this installation. Make changes in a development worktree.
+"""
+
+
+def legacy_entries(root):
+    """Accept exact legacy links and generated pointers for the selected origin only."""
+    require(git(root, 'remote', 'get-url', 'origin') == REMOTE, 'wrong legacy origin')
+    record = STATE / 'stack-root'
+    require(not record.is_symlink() and record.read_text().strip() == str(root),
+            'legacy checkout does not match stack-root')
+    yield record
+    for name, source in catalog(root).items():
+        link = HOME / '.claude/skills' / name
+        if exists(link):
+            require(link_matches(link, source), f'foreign link: {link}')
+            yield link
+        entry = HOME / '.codex/skills' / name
+        if not exists(entry):
+            continue
+        file = entry / 'SKILL.md'
+        require(not entry.is_symlink() and not file.is_symlink() and list(entry.iterdir()) == [file],
+                f'preserving custom skill: {entry}')
+        meta = dict(re.findall(r'^(name|description|version): (.+)$',
+                               (source / 'SKILL.md').read_text().split('---', 2)[1], re.M))
+        original = (f"---\nname: {name}\nversion: {meta['version']}\ndescription: {meta['description']}\n---\n\n"
+                    "<!-- kstack pointer — generated by bin/install; do not edit. -->\n\n"
+                    f"Read `{source}/SKILL.md` with your file-reading tool and follow it exactly.\n"
+                    "Skip sections labeled 'Claude Code only'.\nThis adapter never restates the procedure.\n")
+        require(file.read_text() == original, f'preserving modified pointer: {entry}')
+        yield entry
+
+
+def install(adopt, share):
+    require(not exists(ACTIVE), 'already installed, use sync')
+    require(adopt or not exists(STATE / 'stack-root'), 'existing install, use --adopt')
+    for path in [COMMAND, STATE / 'shared-rules', CURRENT]:
+        require(not exists(path), f'preserving existing path: {path}')
+    adapters = list(legacy_entries(adopt.resolve())) if adopt else []
+    move = adapters.copy()
+    originals = {}
+    output = {COMMAND: Path(__file__).read_bytes(),
+              STATE / 'managed/update-stack/SKILL.md': MANAGED_SKILL.encode()}
+    if share:
+        texts = []
+        for item in RULES:
+            path = HOME / item
+            if exists(path):
+                require(path.is_file() and not path.is_symlink(), f'preserving custom rules: {path}')
+                originals[path] = path.read_bytes()
+                text = originals[path].decode().strip()
+                if text and text not in texts:
+                    texts.append(text)
+                move.append(path)
+        output[STATE / 'AGENTS.md'] = '\n\n'.join([*texts, RULE_TEXT]).encode()
+        output[STATE / 'shared-rules'] = b'1\n'
+    for path in [*move, *output]:
+        require(path.parent.resolve() == path.parent, f'redirected directory: {path.parent}')
+    for path in output:
+        require(not exists(path), f'preserving existing file: {path}')
+    sha = main_sha()
+    release = prepare(sha, None)
+    if adopt:
+        require(list(legacy_entries(adopt.resolve())) == adapters, 'legacy install changed during validation')
+    for path, data in originals.items():
+        require(not path.is_symlink() and path.read_bytes() == data, f'rules changed: {path}')
+    backup = STATE / 'backups' / datetime.now().strftime('adapters-%Y%m%d-%H%M%S-%f')
+    backup.mkdir(parents=True)
+    moved, written = {}, []
+    try:
+        for path in move:
+            saved = backup / path.relative_to(HOME)
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(saved)
+            moved[path] = saved
+        for path, data in output.items():
+            atomic(path, data, mode=0o700 if path == COMMAND else 0o600)
+            written.append(path)
+        counts = activate(release, None, share)
+    except Exception:
+        for path in written:
+            if path.read_bytes() == output[path]:
+                path.unlink()
+        for path, saved in moved.items():
+            if not exists(path):
+                saved.rename(path)
+        raise
+    return dict(main=sha, hosts=counts, release=str(release), backup=str(backup))
+
+
+def prepare(sha, previous):
+    # A collision during installation should not keep cloning the same release.
+    for path in sorted((STATE / 'releases').glob(sha[:12] + '.*/revision')):
+        release = path.parent
+        if not release.is_symlink() and path.read_text().strip() == sha:
+            verify_source(release / 'source', sha)
+            if previous:
+                git(release / 'source', 'merge-base', '--is-ancestor', previous, sha)
+            return release
+    release = stage(sha, previous)
+    (release / 'revision').write_text(sha + '\n')
+    return release
+
+
+def sync():
+    old, previous = live()
+    sha = main_sha()
+    release = old if sha == previous else prepare(sha, previous)
+    counts = activate(release, old, (STATE / 'shared-rules').exists())
+    if old and release != old:
+        atomic(STATE / 'previous', target=old)
+    return dict(main=sha, hosts=counts, release=str(release))
+
+
+def agent():
+    path = f'{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+    return dict(Label=LABEL, ProgramArguments=[shutil.which('python3') or sys.executable, str(COMMAND), 'sync'],
+                EnvironmentVariables=dict(PATH=path, GIT_TERMINAL_PROMPT='0'),
+                StartInterval=300, RunAtLoad=True, ProcessType='Background',
+                StandardOutPath=str(STATE / 'sync.log'), StandardErrorPath=str(STATE / 'sync.log'))
+
+
+def enable():
+    require(not exists(PLIST), f'already configured: {PLIST}')
+    atomic(PLIST, plistlib.dumps(agent()))
+    try:
+        subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', PLIST], check=True)
+    except Exception:
+        PLIST.unlink()
+        raise
+
+
+def status():
+    release, sha = live()
+    require(release, 'no active release')
+    counts = audit(release, (STATE / 'shared-rules').exists())
+    print(json.dumps(dict(installed=sha, hosts=counts, root=str(CURRENT),
+                          shared_rules=(STATE / 'shared-rules').exists(),
+                          last_sync=json.loads((STATE / 'last-sync.json').read_text())), indent=2))
+    if sys.platform == 'darwin':
+        job = subprocess.run(['launchctl', 'print', f'gui/{os.getuid()}/{LABEL}'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        require(job.returncode == 0, 'launch agent not loaded')
+    require(json.loads((STATE / 'last-sync.json').read_text()).get('main') == sha,
+            'latest sync failed or differs from installed release')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['install', 'sync', 'status', 'enable'])
+    parser.add_argument('--adopt', type=Path, help='migrate matching manual adapters from this checkout')
+    parser.add_argument('--share-instructions', action='store_true', help='combine and back up existing user instructions')
+    args = parser.parse_args()
+    if args.action != 'install' and (args.adopt or args.share_instructions):
+        parser.error('migration options are for install only')
+    if args.action == 'status':
+        status()
+        return
+    os.umask(0o077)
+    STATE.mkdir(exist_ok=True)
+    if args.action == 'enable':
+        require(sys.platform == 'darwin' and COMMAND.is_file() and ACTIVE.is_symlink(),
+                'install and sync first on macOS')
+        enable()
+        return
+    with (STATE / 'sync.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        report = {}
+        try:
+            if args.action == 'install':
+                report.update(install(args.adopt, args.share_instructions))
+            else:
+                require(COMMAND.is_file(), 'run install first')
+                report.update(sync())
+        except Exception as error:
+            report['error'] = str(error)
+            raise
+        finally:
+            report['checked_at'] = datetime.now(timezone.utc).isoformat()
+            atomic(STATE / 'last-sync.json', (json.dumps(report) + '\n').encode())
+        print(json.dumps(report))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f'kstack-sync: {error}')
