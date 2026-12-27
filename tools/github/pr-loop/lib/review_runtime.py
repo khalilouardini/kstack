@@ -991,7 +991,7 @@ def guard_check(args, state):
     prior = max(args.prior_reviews, state['rounds'] - int(reused))
     state['rounds'] = prior + int(reused)
     churn = [path for path, heads in state['file_rounds'].items()
-             if len(heads) > args.max_file_rounds]
+             if sum(head != args.head for head in heads) > args.max_file_rounds]
     if prior >= args.max_total_rounds:
         code, reason = 'TOTAL_ROUND_CAP', f'{prior} prior rounds, limit {args.max_total_rounds}'
     elif churn:

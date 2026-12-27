@@ -607,7 +607,8 @@ array of `path` and integer `additions` from the merge-base numstat diff
 
 - `TOTAL_ROUND_CAP` blocks at the total prior round limit, including P0/P1.
 - `FILE_CHURN_CAP` blocks when any path has P0–P2 findings on more than the
-  configured number of distinct heads, even if titles change.
+  configured number of distinct prior heads, even if titles change. A retry
+  excludes the current head from each path's count and preserves its history.
 - `DIFF_GROWTH_CAP` requires growth strictly above **both** limits relative to
   Round 1. From zero additions only the absolute threshold limits growth.
 - `SCOPE_DRIFT_CAP` blocks new production paths outside the snapshot unless

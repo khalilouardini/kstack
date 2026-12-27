@@ -78,6 +78,15 @@ class LoopGuardTests(unittest.TestCase):
         self.assertIn(SOURCE, result['escalation_card'])
         self.check('--max-total-rounds', '5', '--max-file-rounds', '3')
 
+    def test_file_churn_excludes_only_the_head_being_retried(self):
+        for prior, letter in enumerate('abc'):
+            head = letter * 40
+            self.check('--head', head, prior=prior)
+            self.record(head, (2, SOURCE))
+        retry = self.check('--head', 'c' * 40, prior=2)
+        self.assertEqual(retry['review_round'], 3)
+        self.check('--head', 'd' * 40, '--max-total-rounds', '4', prior=3, blocked='FILE_CHURN_CAP')
+
     def test_growth_must_strictly_exceed_both_limits(self):
         self.check(rows=[stats(1000)])
         self.check(rows=[stats(1400)])  # exactly 40 percent
