@@ -176,6 +176,11 @@ def apply(tracks, event):
         require(track['action'] in ('VERIFY_CI', 'RECHECK_MERGE'), 'no release to invalidate')
         invalidate_release(track)
         track['action'] = 'REPAIR'
+    elif kind == 'escalate':
+        require(track['action'] == 'FIX_AND_REREVIEW' and not track.get('extra_round')
+                and min(track['priorities']) == 1,
+                'early escalation requires a contested P1 without P0')
+        track['action'] = 'ESCALATE_HUMAN'
     elif kind == 'arbitrate':
         require(track['action'] == 'FIX_AND_REREVIEW' and not track.get('extra_round')
                 and min(track['priorities']) == 2,

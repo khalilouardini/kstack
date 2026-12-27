@@ -110,6 +110,32 @@ class Batch(unittest.TestCase):
             self.assertEqual(saved, self.path.read_bytes())
             self.assertEqual(journal(self.path)['tracks'][f'APP-{n}']['action'], action)
 
+    def test_below_cap_contested_p1_can_escalate_for_arbitration_or_parking(self):
+        journal(self.path, start(1, 2))
+        for n, decision in ((1, 'arbitrate'), (2, 'park')):
+            self.plan(n)
+            self.assertEqual(self.review(1, 1, 2, n=n)['action'], 'FIX_AND_REREVIEW')
+            with self.assertRaisesRegex(ValueError, 'no arbitration'):
+                self.gate('human_override', 1, n=n, decision=decision)
+            self.gate('escalate', 1, n=n)
+            track = journal(self.path)['tracks'][f'APP-{n}']
+            self.assertEqual((track['action'], track['rounds'], track['max_rounds']),
+                             ('ESCALATE_HUMAN', 1, 3))
+            with self.assertRaisesRegex(ValueError, 'human_override'):
+                self.review(2, n=n)
+            self.gate('human_override', 1, n=n, decision=decision)
+        tracks = journal(self.path)['tracks']
+        self.assertEqual(tracks['APP-1']['action'], 'ARBITRATE')
+        self.assertEqual(tracks['APP-2']['action'], 'PARKED')
+
+    def test_early_p1_escalation_excludes_p0_and_p2_only_reviews(self):
+        journal(self.path, start(1, 2))
+        for n, priorities in enumerate(((0, 1), (2,)), start=1):
+            self.plan(n)
+            self.assertEqual(self.review(1, *priorities, n=n)['action'], 'FIX_AND_REREVIEW')
+            with self.assertRaisesRegex(ValueError, 'early escalation'):
+                self.gate('escalate', 1, n=n)
+
     def test_contested_p1_requires_human_arbitration_and_all_dispositions(self):
         journal(self.path, dict(start(1, 2), max_rounds=1))
         self.plan()
@@ -135,6 +161,8 @@ class Batch(unittest.TestCase):
             self.assertEqual((row['action'], row['max_rounds']), ('FIX_AND_REREVIEW', 4))
         self.assertEqual(journal(self.path)['tracks']['APP-2']['max_rounds'], 3)
         self.assertEqual(self.review(3, 1)['rounds'], 3)
+        with self.assertRaisesRegex(ValueError, 'early escalation'):
+            self.gate('escalate', 3)
         with self.assertRaisesRegex(ValueError, 'no arbitration'):
             self.override(3, 'fix')
         self.send('bind', pr=1, branch='work/1', head=f'{4:040x}')

@@ -86,9 +86,10 @@ findings. A missing or conflicting submission holds release.
   If a finding affects zero real records or only an unconsumed module outside
   explicit acceptance controls, never expand scope or bundle “small” P2s
   into another round. Arbitrate and defer valid non-blockers to the backlog.
-  If such a finding is labeled P1, stop with `ESCALATE_HUMAN` and send the card.
-  Below the cap this is a parent decision even if the journal still proposes
-  `FIX_AND_REREVIEW`. Withhold `FIX` and CI release pending human direction.
+  If such a finding is labeled P1 and there is no P0, record `escalate`
+  from `FIX_AND_REREVIEW` with the impact evidence. This puts the track in
+  `ESCALATE_HUMAN` even below the cap. Send the card and withhold `FIX`
+  and CI release until the parent records `human_override`.
 - Below the cap, confirmed P0/P1 blockers require a fix, a regression test
   and fresh independent review. No empty commit or automatic downgrade.
 - For Round 1 P2s, order `FIX` only for fresh findings that pass the impact check.

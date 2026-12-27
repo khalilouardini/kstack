@@ -34,6 +34,7 @@ actual decision, run or receipt. Read the underlying evidence before acting.
 | `bind` | `pr` (integer), `branch`, `head` | Bind verified issue PR and each new reconciled head. Preserve the same PR and branch. |
 | `review` | `pr`, `head`, `review` | Embed the intact verified `run-review` JSON. Below the cap, P2/P3-only reviews go to `ARBITRATE` from Round 2. |
 | `arbitrate` | `pr`, `head`, `review_id`, `evidence` | Document an early P2 disagreement or reworded repeat for immediate inspection. P0/P1 cannot enter this path. |
+| `escalate` | `pr`, `head`, `review_id`, `evidence` | From `FIX_AND_REREVIEW` below the cap, cite the impact check for a contested P1 with no P0. Enter `ESCALATE_HUMAN` without spending a round. |
 | `human_override` | `pr`, `head`, `review_id`, `decision`, `evidence` | Only from `ARBITRATE` or `ESCALATE_HUMAN`. Link the dated human instruction for `fix`, `arbitrate` or `park`. |
 | `release` | `pr`, `head`, `review_id`, `base`, `evidence`, `dispositions` | Authorize final CI after arbitration and triage. In finding order give one object per finding with `result` (`disproved`, `backlog` or P3-only `noted`) and `evidence` (verified Linear issue link for backlog). No findings uses an empty list. |
 | `repair` | `pr`, `head`, `review_id`, `evidence` | Revoke a release before reholding for a repair or rebase. Requires a new head. |
