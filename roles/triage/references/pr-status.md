@@ -176,15 +176,22 @@ readiness check. Either review path can provide clearance on the current head,
 subject to the applicable review holds.
 
 - **Agent review.** Use the shared routing contract to resolve the independent
-  reviewer account and engine from complete PR commit evidence. Use explicit
-  routing options from a verified, attributable loop report for this head
-  when commit attribution alone is insufficient.
-  Accept a submitted `COMMENTED` or `CHANGES_REQUESTED` review by that account
-  with matching engine attribution, exact full-SHA marker (`codex-review` or
-  `claude-review`), and matching review commit OID. A qualifying review with
-  blocking findings or requested changes needs follow-up. Verified findings
-  showing no P0–P2 can clear review. If a potential review's route cannot be
-  verified, mark its qualification unknown.
+  reviewer account and eligible engines from complete PR commit evidence.
+  Apply explicit routing options from a verified, attributable loop report for this head.
+  Mark unverifiable routes unknown.
+  Require a submitted `COMMENTED` or `CHANGES_REQUESTED` review by that account
+  with one matching engine attribution, one exact full-SHA marker
+  (`codex-review`, `claude-review` or `antigravity-review`) and matching review
+  commit OID. The default loop tries both independent engines on the first
+  reviewed head and one on follow-up heads. Either engine's verified review
+  alone suffices. `--single-reviewer` skips the second launch.
+  `--reviewer-engine` alone selects one engine and requires its review.
+  `--also-review-with` requires both engines on the first reviewed head only.
+  If an explicitly required submission is missing, retain an evidence hold
+  even with human approval.
+  In every mode, including resumes, count both qualifying submissions for
+  this account and head when present. Require distinct review IDs for a pair.
+  Blocking findings or requested changes from either reviewer need follow-up.
 - **Human review.** Accept each eligible reviewer's latest decisive submitted review
   (`APPROVED` or `CHANGES_REQUESTED`) by a human other than the PR author and
   the configured agent accounts, at the exact current commit OID. Verify the
@@ -201,7 +208,8 @@ Pending and dismissed reviews cannot clear the head. A conversation-posted
 review with verified reviewer identity and an exact-head marker remains
 labelled evidence in the derived agent assessment. The overview requires
 submitted evidence. Retain earlier heads as linked history. Within one head,
-use the latest valid review and retain earlier contradictory findings.
+use the latest valid review per engine and combine their findings. Link
+each finding to its source review ID and retain earlier contradictory findings.
 Earlier same-head summary-only P0–P2 findings retain an evidence hold
 until reconciled by linked reviewer/human disposition or the narrow batch
 exception below. Keep outstanding required approvals and unresolved blocking

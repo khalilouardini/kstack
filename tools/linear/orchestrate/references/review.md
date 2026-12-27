@@ -43,6 +43,13 @@ Count one round per **distinct verified head** for this PR in the journal,
 across invocations. Replaying the same review costs no round. The child's
 `--max-rounds` budget never delays the parent's decision.
 
+For a paired review, verify both submissions independently and record the
+intact combined report once. Keep both IDs and links with the decision.
+Use the primary `review_id` for later journal events. Give each finding
+one disposition in combined order, using the highest severity reported for
+the same path and normalized title. On resume require the same pair and
+findings. A missing or conflicting submission holds release.
+
 - **P0/P1 always block.** Require a fix and a fresh independent review of the
   new head, even past the cap. On disagreement isolate the failure and require
   a meaningful correction and regression test. No waiver, empty commit,

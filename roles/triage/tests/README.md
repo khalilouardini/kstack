@@ -27,8 +27,12 @@ summary-only findings; explicit no-CI configuration; stale posted CLEAN; unknown
 CI expectations; red and pending CI; requested-changes reviews, null-commit
 conversation reviews and earlier same-head summary contradictions. Overview
 checks use normalized agent routes and repository permissions. They cover the
-reverse Claude route, authorized current-head human approvals and unreviewed
-drafts. Conversation-only evidence can inform the derived agent assessment.
+reverse Claude route, either default reviewer alone, paired reviews, authorized
+current-head human approvals and unreviewed drafts. `reviewer_pinned` makes
+`reviewer_engine` mandatory. `also_review_with` identifies a pair explicitly
+required for this head. A resolved `implementer_engine` lets the model recognize
+both independent engines even on a single-reviewer run or resume.
+Conversation-only evidence can inform the derived agent assessment.
 The overview's readiness check requires a qualifying submitted review.
 Assertions also check rename intersections,
 file count mismatch, cursor errors, resolved/unknown-severity threads and stale

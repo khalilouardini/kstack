@@ -23,7 +23,7 @@ class RunnerTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.repo = self.root / 'repository with spaces'; self.repo.mkdir()
         self.fake = self.root / 'fake'; self.fake.mkdir()
-        for tool in ['git', 'gh', 'claude', 'codex']:
+        for tool in ['git', 'gh', 'claude', 'codex', 'agy']:
             p = self.fake / tool
             p.write_text('#!' + sys.executable + '\n' + FAKE.split('\n', 1)[1])
             p.chmod(0o755)
@@ -37,12 +37,16 @@ class RunnerTests(unittest.TestCase):
                         TMPDIR=str(self.tmp), CODEX_HOME=str(self.codex_home),
                         CLAUDE_CONFIG_DIR=str(self.claude_home))
 
-    def invoke(self, engine='Codex', mode='', reuse=False, extra=None, modify=None, host=None):
-        value = route(engine)
+    def invoke(self, engine='Codex', mode='', reuse=False, extra=None, modify=None, host=None,
+               requested_reviewer=None):
+        value = route(engine, requested_reviewer=requested_reviewer)
         reviewer_engine = value['reviewer_engine']
         state = dict(route=value, commits=[commit(engine)], pr=pr(),
                      reviews=[review(reviewer_engine, value['reviewer'])], skill=str(self.skill),
                      calls=[], mode=mode, reuse=reuse)
+        other, = rt.ENGINES - {value['implementer_engine'], reviewer_engine}
+        state.update(extra_cli='agy' if other == 'antigravity' else other,
+                     additional=review(other, value['reviewer'], id=124))
         if modify:
             modify(state)
         (self.root / 'state.json').write_text(json.dumps(state))
@@ -50,10 +54,11 @@ class RunnerTests(unittest.TestCase):
         args = [sys.executable, str(BIN / 'run-review'), '--repo-root', str(self.repo),
                 '--owner-repo', 'example/repo', '--pr', '16', '--head', HEAD,
                 '--route', str(route_file), '--skill', str(self.skill),
-                '--model', 'sonnet' if reviewer_engine == 'claude' else 'gpt-6.3-astra',
+                '--model', {'claude': 'sonnet', 'codex': 'gpt-6.3-astra',
+                            'antigravity': 'Gemini 4 Neon (High)'}[reviewer_engine],
                 '--effort', 'high', '--report-dir', str(self.root / 'reports')]
         env = self.env.copy()
-        for marker in ('CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_CHILD_SESSION'):
+        for marker in rt.HOST_MARKERS:
             env.pop(marker, None)
         host = engine.lower() if host is None else host
         if host == 'codex':
@@ -61,6 +66,8 @@ class RunnerTests(unittest.TestCase):
             env['CODEX_THREAD_ID'] = 'fake-thread'
         elif host == 'claude':
             env['CLAUDE_CODE_CHILD_SESSION'] = '1'
+        elif host == 'antigravity':
+            env['ANTIGRAVITY_CONVERSATION_ID'] = 'fixture'
         elif host == 'ambiguous':
             env['CODEX_SESSION_ID'] = 'fake-session'
             env['CLAUDE_CODE_CHILD_SESSION'] = '1'
@@ -100,6 +107,198 @@ class RunnerTests(unittest.TestCase):
         self.assertIn('service_tier="fast"', args)
         self.assertEqual(json.loads((self.root / 'reports/report.txt').read_text())['status'], 'REVIEW_SUBMITTED')
 
+    def pair(self, state):
+        state.update(extra_cli='agy', additional=review(
+            'antigravity', state['route']['reviewer'], id=124,
+            body='1. **[P1] Check bound** — `a.py:10`'))
+        state['comments'] = [dict(pull_request_review_id=124, path='b.py', body='[P2] Check bound')]
+
+    def test_single_reviewer_without_agy(self):
+        (self.fake / 'agy').unlink()
+        result, report, state = self.invoke('Claude')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['engine'], 'codex')
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_default_skips_signed_out_or_incompatible_agy(self):
+        for mode in ('unauthenticated', 'unsupported'):
+            result, report, state = self.invoke('Claude', extra=['--report-dir', str(self.root / mode)],
+                modify=lambda s: s.update(cli_modes={'agy': mode}))
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(report['engine'], 'codex')
+            self.assertIn('antigravity', report['unavailable_reviewers'])
+            self.assertFalse(any('-p' in c['args'] for c in state['calls']))
+            self.assertFalse(any(c['has_expected_token'] for c in state['calls'] if c['name'] == 'agy'))
+
+    def test_default_can_run_with_neon_alone(self):
+        (self.fake / 'codex').unlink()
+        result, report, state = self.invoke('Claude', modify=self.pair,
+            extra=['--fast', '--also-model', 'neon-pin', '--also-effort', 'medium'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((report['engine'], report['review_id'], report['status']),
+                         ('antigravity', 124, 'FINDINGS'))
+        self.assertIn('codex', report['unavailable_reviewers'])
+        launches = [c for c in state['calls'] if c['review_scratch']]
+        self.assertEqual([c['name'] for c in launches], ['agy'])
+        self.assertIn('neon-pin', launches[0]['args'])
+        self.assertNotIn('service_tier="fast"', launches[0]['args'])
+
+    def test_default_skips_signed_out_primary_without_using_implementer(self):
+        result, report, state = self.invoke('Claude', modify=lambda s: s.update(
+            cli_modes={'codex': 'unauthenticated'}))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['engine'], 'antigravity')
+        self.assertIn('codex login status', report['unavailable_reviewers']['codex'])
+        self.assertFalse(any(c['name'] == 'claude' or '-o' in c['args'] for c in state['calls']))
+
+    def test_default_reuses_one_existing_proof_from_either_engine_without_probes(self):
+        for engine in ('codex', 'antigravity'):
+            result, report, state = self.invoke('Claude', reuse=True,
+                modify=lambda s: s.update(reviews=[review(engine, 'review-bot')]),
+                extra=['--report-dir', str(self.root / engine)])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual((report['engine'], report['reused']), (engine, True))
+            self.assertTrue(all(c['name'] == 'gh' for c in state['calls']))
+
+    def test_single_reviewer_does_not_probe_second_cli(self):
+        result, report, state = self.invoke('Claude', extra=['--single-reviewer'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_default_followup_only_launches_one_even_with_both_installed(self):
+        def prior(state):
+            past = review('antigravity', 'review-bot', id=98, commit_id='b' * 40)
+            past['body'] = past['body'].replace(HEAD, past['commit_id'])
+            state['history'] = [past]
+        for missing in (False, True):
+            if missing:
+                (self.fake / 'codex').unlink()
+            result, report, state = self.invoke('Claude', modify=prior,
+                extra=['--report-dir', str(self.root / str(missing))])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(report['engine'], 'antigravity' if missing else 'codex')
+            self.assertEqual(len([c for c in state['calls'] if c['review_scratch']]), 1)
+
+    def test_auto_discovery_never_hides_a_failed_launch_or_changed_proof(self):
+        for mode in ('nonzero', 'primary-dismissed', 'moved-during-extra', 'wrong-report-id'):
+            result, report, state = self.invoke('Claude', extra=['--report-dir', str(self.root / mode)],
+                modify=lambda s: s.update(cli_modes={'agy': mode}))
+            self.assert_blocked(result, report)
+            self.assertEqual(report['completed_review'], 123)
+            self.assertEqual(report['failed_engine'], 'antigravity')
+
+    def test_default_pair_combines_findings_and_keeps_per_engine_proofs(self):
+        def two(state):
+            self.pair(state)
+            state['reviews'] = [review('codex', 'review-bot', '1. **[P3] Check   BOUND.** — `a.py:2`')]
+        result, report, state = self.invoke('Claude', extra=['--fast'], modify=two)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((report['review_id'], report['status']), (123, 'FINDINGS'))
+        self.assertEqual([(r['engine'], r['review_id'], r['status']) for r in report['reviews']],
+                         [('codex', 123, 'REVIEW_CLEAR'), ('antigravity', 124, 'FINDINGS')])
+        self.assertEqual([(f['path'], f['priority']) for f in report['findings']], [('a.py', 1), ('b.py', 2)])
+        launches = [c for c in state['calls'] if c['review_scratch']]
+        self.assertEqual([c['name'] for c in launches], ['codex', 'agy'])
+        self.assertEqual(len({c['review_scratch'] for c in launches}), 2)
+        self.assertTrue(all(c['has_expected_token'] and not c['host_markers'] for c in launches))
+        self.assertIn('service_tier="fast"', launches[0]['args'])
+        self.assertEqual(launches[1]['args'][:-1], ['--output-format', 'json', '--model',
+                                                    'gemini-4-neon-high', '--effort', 'high', '-p'])
+        self.assertIn('"requested_reviewer": "antigravity"', launches[1]['args'][-1])
+        self.assertEqual(self.scratches(), [])
+        for path in ['reports', 'reports/antigravity']:
+            self.assertTrue((self.root / path / 'report.txt').is_file())
+
+    def test_extra_reuses_primary_and_respects_distinct_model_settings(self):
+        result, report, state = self.invoke('Claude', reuse=True, modify=self.pair,
+            extra=['--also-review-with', 'antigravity', '--also-model', 'project-alias',
+                   '--also-effort', 'medium'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(report['reused'])
+        self.assertEqual([r['reused'] for r in report['reviews']], [True, False])
+        self.assertFalse(any(c['name'] == 'codex' for c in state['calls']))
+        self.assertIn('project-alias', next(c['args'] for c in state['calls'] if '-p' in c['args']))
+
+    def test_two_existing_reviews_need_neither_cli_even_on_unflagged_resume(self):
+        def both(state):
+            self.pair(state)
+            state['reviews'].append(state['additional'])
+            # The branch returned to its first head after a later review.
+            later = review('codex', 'review-bot', id=125, commit_id='b' * 40)
+            later['body'] = later['body'].replace(HEAD, later['commit_id'])
+            state['history'] = [later]
+        for cli in ['agy', 'codex']:
+            (self.fake / cli).unlink()
+        for args in [[], ['--also-review-with', 'antigravity']]:
+            result, report, state = self.invoke('Claude', reuse=True, modify=both,
+                extra=args + ['--report-dir', str(self.root / str(len(args)))])
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertTrue(report['reused'])
+            self.assertEqual(report['status'], 'FINDINGS')
+            self.assertEqual(len(report['reviews']), 2)
+            self.assertFalse(any(c['name'] in ('claude', 'agy', 'codex') for c in state['calls']))
+
+    def test_followup_skips_extra_across_invocations_and_engines(self):
+        (self.fake / 'agy').unlink()
+        def prior(state):
+            past = review('antigravity', 'review-bot', id=98, commit_id='b' * 40)
+            past['body'] = past['body'].replace(HEAD, past['commit_id'])
+            state['history'] = [past]
+        result, report, state = self.invoke('Claude', modify=prior,
+            extra=['--also-review-with', 'antigravity'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn('reviews', report)
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
+    def test_extra_must_be_distinct_and_compatible(self):
+        for i, args in enumerate([['--also-review-with', 'claude'], ['--also-review-with', 'codex'],
+                                  ['--also-review-with', 'antigravity'] * 2, ['--also-fast'],
+                                  ['--also-review-with', 'antigravity', '--single-reviewer'],
+                                  ['--also-review-with', 'antigravity', '--also-fast']]):
+            result, report, state = self.invoke('Claude',
+                extra=args + ['--report-dir', str(self.root / str(i))])
+            self.assert_blocked(result, report)
+            self.assertEqual(state['calls'], [])
+
+    def test_requested_extra_cannot_silently_disappear(self):
+        (self.fake / 'agy').unlink()
+        result, report, _ = self.invoke('Claude', reuse=True, extra=['--also-review-with', 'antigravity'])
+        self.assert_blocked(result, report)
+        self.assertEqual(report['completed_review'], 123)
+        self.assertIn('missing reviewer CLI: agy', report['reason'])
+
+    def test_pair_requires_both_proofs_on_same_head(self):
+        for mode in ('unauthenticated', 'agy-denied', 'primary-dismissed', 'moved-during-extra'):
+            result, report, _ = self.invoke('Claude', mode=mode, reuse=True, modify=self.pair,
+                extra=['--also-review-with', 'antigravity', '--report-dir', str(self.root / mode)])
+            self.assert_blocked(result, report)
+
+    def test_codex_can_be_the_extra_without_changing_primary_or_accounts(self):
+        def with_codex(state):
+            state.update(extra_cli='codex', additional=review('codex', 'review-bot', id=124))
+        result, report, state = self.invoke('Claude', requested_reviewer='antigravity', modify=with_codex,
+            extra=['--also-review-with', 'codex', '--also-model', 'astra-pin',
+                   '--also-effort', 'xhigh', '--also-fast'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([r['engine'] for r in report['reviews']], ['antigravity', 'codex'])
+        agy, codex = [c['args'] for c in state['calls'] if c['review_scratch']]
+        self.assertIn('gemini-4-neon-high', agy)
+        self.assertIn('astra-pin', codex)
+        self.assertIn('model_reasoning_effort=xhigh', codex)
+        self.assertIn('service_tier="fast"', codex)
+        self.assertTrue(all(r['reviewer'] == 'review-bot' for r in report['reviews']))
+
+    def test_pair_is_not_tied_to_agy(self):
+        def with_claude(state):
+            state.update(extra_cli='claude', additional=review('claude', 'review-bot', id=124))
+        result, report, state = self.invoke('Antigravity', modify=with_claude)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([r['engine'] for r in report['reviews']], ['codex', 'claude'])
+        self.assertEqual(report['status'], 'REVIEW_CLEAR')
+        self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
+
     def assert_isolated_reviewer_host(self, implementation, reviewer, marker):
         result, report, state = self.invoke(implementation)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -117,6 +316,85 @@ class RunnerTests(unittest.TestCase):
     def test_claude_reviewer_does_not_inherit_codex_host(self):
         self.assert_isolated_reviewer_host('Codex', 'claude', 'CLAUDE_CODE_CHILD_SESSION')
 
+    def test_codex_reviewer_does_not_inherit_antigravity_host(self):
+        self.assert_isolated_reviewer_host('Antigravity', 'codex', 'CODEX_THREAD_ID')
+
+    def test_agy_review_of_codex_implementation(self):
+        result, report, state = self.invoke(requested_reviewer='antigravity')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((report['engine'], report['reviewer'], report['head']),
+                         ('antigravity', 'build-bot', HEAD))
+        self.assertEqual(report['submitted_at'], state['reviews'][0]['submitted_at'])
+        calls = [c for c in state['calls'] if c['name'] == 'agy']
+        self.assertEqual([c['args'] for c in calls[:-1]], [['--help'], ['--version'], ['login', '--status']])
+        self.assertFalse(any(c['host_markers'] for c in calls))
+        self.assertFalse(any(c['has_expected_token'] for c in calls[:-1]))
+        launch = calls[-1]
+        self.assertTrue(launch['has_expected_token'])
+        self.assertEqual(launch['cwd'], str(self.repo.resolve()))
+        self.assertEqual(launch['args'][:-1], ['--output-format', 'json', '--model', 'gemini-4-neon-high',
+                                               '--effort', 'high', '-p'])
+        self.assertIn('**Review performed by Antigravity.**', launch['args'][-1])
+        self.assertIn(f'<!-- antigravity-review head:{HEAD} -->', launch['args'][-1])
+        self.assertEqual(self.scratches(), [])
+
+    def test_agy_help_on_stdout_is_also_supported(self):
+        result, report, _ = self.invoke(requested_reviewer='antigravity', mode='help-stdout')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['status'], 'REVIEW_CLEAR')
+
+    def test_agy_headless_denial_with_success_and_no_response(self):
+        result, report, _ = self.invoke(requested_reviewer='antigravity', mode='agy-denied')
+        self.assert_blocked(result, report)
+        self.assertIn('Antigravity tool permission denied', report['reason'])
+        self.assertEqual(report['reviewer_session']['id'], SESSION)
+
+    def test_agy_reuse_without_cli_or_login_verifies_attribution(self):
+        (self.fake / 'agy').unlink()
+        result, report, state = self.invoke(requested_reviewer='antigravity', reuse=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(report['reused'])
+        self.assertEqual(report['submitted_at'], state['reviews'][0]['submitted_at'])
+        self.assertFalse(any(c['name'] in ('agy', 'claude', 'codex') for c in state['calls']))
+        def false_label(state):
+            item = state['reviews'][0]
+            item['body'] = item['body'].replace('Antigravity', 'Claude')
+        result, report, _ = self.invoke(requested_reviewer='antigravity', reuse=True, modify=false_label,
+                                        extra=['--report-dir', str(self.root / 'invalid')])
+        self.assert_blocked(result, report)
+        self.assertIn('attribution', report['reason'])
+
+    def test_missing_agy_blocks_without_fallback_or_cross_engine_reuse(self):
+        (self.fake / 'agy').unlink()
+        result, report, state = self.invoke(requested_reviewer='antigravity', reuse=True,
+                                            modify=lambda s: s.update(reviews=[review('claude')]))
+        self.assert_blocked(result, report)
+        self.assertIn('missing reviewer CLI: agy', report['reason'])
+        self.assertFalse(any(c['name'] in ('claude', 'codex') for c in state['calls']))
+
+    def test_agy_unsupported_or_signed_out_never_launches(self):
+        for mode in ('unauthenticated', 'unsupported'):
+            result, report, state = self.invoke(requested_reviewer='antigravity', mode=mode,
+                                                extra=['--report-dir', str(self.root / mode)])
+            self.assert_blocked(result, report)
+            self.assertFalse(any(c['name'] in ('claude', 'codex') or '-p' in c['args']
+                                 for c in state['calls']))
+
+    def test_agy_failure_and_structured_diagnostics(self):
+        for mode in ('nonzero', 'structured-blocked', 'error-envelope', 'malformed', 'edited', 'no-review'):
+            with self.subTest(mode=mode):
+                folder = self.root / mode
+                result, report, _ = self.invoke(requested_reviewer='antigravity', mode=mode,
+                                                extra=['--report-dir', str(folder)])
+                self.assert_blocked(result, report)
+                for path in folder.glob('*.txt'):
+                    self.assertNotIn('fixture-secret', path.read_text())
+                if mode == 'structured-blocked':
+                    self.assertIn('[REDACTED]', report['reason'])
+                    self.assertEqual(report['reviewer_session'], dict(engine='antigravity', id=SESSION, log=None))
+                if mode == 'edited':
+                    self.assertIn('changed implementation state', report['reason'])
+
     def test_reuse_needs_no_cli_or_auth(self):
         (self.fake / 'claude').unlink()
         result, report, state = self.invoke(reuse=True)
@@ -124,12 +402,28 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report['reused'])
         self.assertFalse(any(c['name'] == 'claude' for c in state['calls']))
 
+    def test_watch_status_cannot_interrupt_either_reviewer(self):
+        self.env['KSTACK_STATE'] = str(self.root)
+        run = 'd' * 32
+        record = self.root / 'pr-loop/watch/example/repo/16' / (run + '.json')
+        record.parent.mkdir(parents=True)
+        for i, previous in enumerate(([1], {'stage': [], 'round': 1})):
+            with self.subTest(previous=previous):
+                record.write_text(json.dumps(previous))
+                result, report, _ = self.invoke('Claude', extra=[
+                    '--watch-loop', run, str(os.getpid()), '1', '2', 'false',
+                    '--review-slots', '1', '--slot-state', str(self.root),
+                    '--report-dir', str(self.root / f'watch-{i}')])
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual([r['engine'] for r in report['reviews']], ['codex', 'antigravity'])
+                self.assertIn('Could not publish local loop status', result.stderr)
+
     def test_review_permit_is_held_only_for_paid_process(self):
         value = route('Codex')
         key = hashlib.sha256(value['reviewer'].casefold().encode()).hexdigest()
         slot = self.root / 'slots' / ('review-claude-' + key) / '0'
         result, report, _ = self.invoke(mode='check-slot',
-            extra=['--review-slots', '1', '--slot-state', str(self.root)],
+            extra=['--single-reviewer', '--review-slots', '1', '--slot-state', str(self.root)],
             modify=lambda s: s.update(slot_file=str(slot)))
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertGreaterEqual(report['timing']['slot_wait_seconds'], 0)
@@ -144,12 +438,24 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report['reused'])
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
 
+    def test_other_reviewer_submits_while_waiting(self):
+        for i, flags in enumerate([[], ['--single-reviewer']]):
+            result, report, state = self.invoke('Claude', mode='reuse-after-wait',
+                extra=flags + ['--review-slots', '1', '--slot-state', str(self.root),
+                               '--report-dir', str(self.root / f'wait-{i}')],
+                modify=lambda s: s.update(reviews=[review('antigravity', 'review-bot', id=125)]))
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertTrue(report['reused'])
+            self.assertEqual((report['engine'], report['review_id']), ('antigravity', 125))
+            self.assertFalse(any(c['review_scratch'] for c in state['calls']))
+
     def test_invalid_review_limit_never_launches(self):
         result, report, state = self.invoke(extra=['--review-slots', '0', '--slot-state', str(self.root)])
         self.assert_blocked(result, report)
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
 
     def test_slot_wait_expiry_is_retryable_and_does_not_launch(self):
+        (self.fake / 'agy').unlink()
         value = route('Codex')
         key = hashlib.sha256(value['reviewer'].casefold().encode()).hexdigest()
         slot = self.root / 'slots' / ('review-claude-' + key) / '0'
@@ -163,6 +469,35 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 75)
         self.assertEqual(report['status'], 'SLOT_WAIT_TIMEOUT')
         self.assertFalse(any('--print' in c['args'] for c in state['calls']))
+
+    def test_optional_slot_expiry_keeps_the_completed_review(self):
+        key = hashlib.sha256(b'review-bot').hexdigest()
+        slot = self.root / 'slots' / ('review-antigravity-' + key) / '0'
+        slot.parent.mkdir(parents=True)
+        with slot.open('a+') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result, report, state = self.invoke('Claude', extra=[
+                '--review-slots', '1', '--slot-state', str(self.root), '--slot-wait', '0'])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(report['review_id'], 123)
+        self.assertIn('antigravity', report['unavailable_reviewers'])
+        self.assertFalse(any('-p' in c['args'] for c in state['calls']))
+
+    def test_extra_slot_timeout_reports_completed_primary(self):
+        key = hashlib.sha256(b'review-bot').hexdigest()
+        slot = self.root / 'slots' / ('review-antigravity-' + key) / '0'
+        slot.parent.mkdir(parents=True)
+        (slot.parent / 'limit.json').write_text('1')
+        with slot.open('a+') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result, report, state = self.invoke('Claude', extra=[
+                '--also-review-with', 'antigravity', '--review-slots', '1',
+                '--slot-state', str(self.root), '--slot-wait', '0'])
+        self.assertEqual(result.returncode, 75, result.stdout)
+        self.assertEqual(report['completed_review'], 123)
+        self.assertFalse(report['completed_reused'])
+        self.assertEqual(report['failed_engine'], 'antigravity')
+        self.assertFalse(any('-p' in c['args'] for c in state['calls']))
 
     def test_checkout_move_after_wait_blocks_before_paid_process(self):
         result, report, state = self.invoke(mode='checkout-moved-before-review',
@@ -181,7 +516,8 @@ class RunnerTests(unittest.TestCase):
             self.assert_blocked(result, report)
             self.assertEqual(state['calls'], [])
 
-    def test_missing_cli(self):
+    def test_no_available_reviewer_blocks(self):
+        (self.fake / 'agy').unlink()
         (self.fake / 'claude').unlink()
         result, report, _ = self.invoke()
         self.assert_blocked(result, report)
@@ -443,21 +779,34 @@ class RunnerTests(unittest.TestCase):
                 captured = (report_dir / 'report.txt').read_text()
                 self.assertNotIn('fixture-secret', captured + result.stdout + result.stderr)
 
-    def test_escaped_credentials_are_redacted_after_decoding_for_both_engines(self):
-        for implementation in ('Codex', 'Claude'):
-            with self.subTest(implementation=implementation):
-                report_dir = self.root / ('reports-escaped-' + implementation)
+    def test_escaped_credentials_redacted_in_saved_and_printed_reports(self):
+        for reviewer, field in [('claude', 'result'), ('codex', None), ('antigravity', 'response')]:
+            with self.subTest(reviewer=reviewer):
+                report_dir = self.root / ('reports-escaped-' + reviewer)
                 result, report, state = self.invoke(
-                    implementation, mode='structured-blocked-escaped',
+                    'Claude' if reviewer == 'codex' else 'Codex', requested_reviewer=reviewer,
+                    mode='structured-blocked-escaped',
                     extra=['--report-dir', str(report_dir)])
                 self.assert_blocked(result, report)
                 self.assertIn('gh api user', report['reason'])
                 self.assertIn('network access denied for [REDACTED]', report['reason'])
                 self.assertFalse(state['posted'])
                 self.assertNotIn('submitted_review', report)
-                captured = (report_dir / 'report.txt').read_text()
-                self.assertIn('\\u002d', captured)
-                self.assertNotIn('fixture-secret', captured + result.stdout + result.stderr)
+                for name in (['report.txt', 'reviewer.stdout.txt'] if field else ['report.txt']):
+                    captured = json.loads((report_dir / name).read_text())
+                    decoded = json.loads(captured[field]) if field else captured
+                    self.assertEqual(decoded['reason'], 'network access denied for [REDACTED]')
+
+    def test_failure_does_not_hide_reviewer_mutation_or_suggest_reuse(self):
+        for mode in ('posted-then-crash', 'malformed', 'error-envelope'):
+            with self.subTest(mode=mode):
+                result, report, _ = self.invoke(
+                    requested_reviewer='antigravity', mode=mode, modify=lambda s: s.update(mutates=True),
+                    extra=['--report-dir', str(self.root / mode)])
+                self.assert_blocked(result, report)
+                self.assertIn('changed implementation state', report['reason'])
+                self.assertNotIn('reuses', report['reason'])
+                self.assertIn('reviewer_scratch', report)
 
     def test_invalid_blocked_details_remain_generic_for_both_engines(self):
         invalid = [

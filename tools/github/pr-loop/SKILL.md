@@ -1,7 +1,7 @@
 ---
 name: pr-loop
-version: 0.17.0
-description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
+version: 0.18.0
+description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes. A different engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
 # pr-loop — run the review ping-pong to a stop condition
@@ -11,9 +11,21 @@ description: Drive an independent Codex↔Claude review/fix loop on one PR to CL
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--single-reviewer | --also-review-with codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
+
+**Try two independent reviewers on the first head. Require at least one.**
+For Claude work, `/pr-loop 123` uses Codex (Astra) and Antigravity (Neon)
+when both are ready. Either can review alone. For Codex work try Claude and
+Antigravity. For Antigravity work try Codex and Claude. The project mapping
+determines which reviewer goes first. Later heads use one available reviewer.
+Never review the implementation with its own engine.
+
+- `--single-reviewer` limits launches to one available reviewer.
+- `--reviewer-engine` alone requires the named reviewer and launches only it.
+- `--also-review-with` requires a second distinct engine on the first head.
+  Reject duplicate, empty, conflicting or self-review choices.
 
 Codex reviewers use Fast mode by default. Use `--no-fast` to use the host's
 configured service tier. Repositories with `ci.defer` configured defer CI by
@@ -110,6 +122,10 @@ JSON object when it does: those logins replace the block, and the final report s
   is missing or null, use an explicit `slug` or fall back to `gpt-6.2-sol`.
   Use `--model gpt-6-luna --effort high` for a lower-cost pass. State the
   resolved pair and its source in each round and the final report.
+- **`claude_review_model` and `antigravity_review_model`** each supply their
+  own `slug` and `effort`. Announce missing/null defaults of `sonnet` / `high`
+  for Claude and `gemini-4-neon-high` / `high` for Antigravity. Only apply
+  `--model` and `--effort` overrides to the primary reviewer.
 
 Missing `.agents/stack.yml` altogether → refuse and name the file.
 
@@ -145,7 +161,10 @@ DEFAULT_REVIEWER="<identities.reviewer>"
 DEFAULT_IMPLEMENTER="<identities.implementer>"
 DEFAULT_REVIEWER_ENGINE="<review_engines.reviewer, or codex>"
 DEFAULT_IMPLEMENTER_ENGINE="<review_engines.implementer, or claude>"
-AUTHOR_ARGS=()  # append only this invocation's explicit authorship flags
+ALSO_REVIEW_WITH="<--also-review-with value, or empty>"
+SINGLE_REVIEWER="<true iff --single-reviewer was passed>"
+REVIEWER_PINNED="<true iff --reviewer-engine was passed>"
+AUTHOR_ARGS=()  # append explicit --implementation-engine, --reviewer-engine and --any-author only
 REPO_ROOT=$(git rev-parse --show-toplevel)
 STACK_ROOT=$(cat "${KSTACK_STATE:-$HOME/.kstack}/stack-root")
 test -r "$STACK_ROOT/tools/github/pr-loop/SKILL.md"
@@ -184,9 +203,11 @@ reviewer permit. Keep one controller, its existing round cap, exact-head markers
 and durable repeat-finding ledger; this option never restarts a terminal loop.
 `--slot-wait SEC` sets a separate reviewer-permit wait (default 7200 seconds);
 it never reduces the reviewer's 1800-second process timeout. If the helper
-returns `SLOT_WAIT_TIMEOUT` with exit 75, no paid review started: stop with a
+returns `SLOT_WAIT_TIMEOUT` with exit 75, that reviewer did not start. Stop with a
 retryable queue-wait report: `verdict: BLOCKED`,
-`block_reason_code: SLOT_WAIT_TIMEOUT`, and the paid round count unchanged.
+`block_reason_code: SLOT_WAIT_TIMEOUT`. Report any `completed_review` and
+whether it was reused. Keep the checkpoint incomplete until both requested
+reviews are verified.
 A later invocation rechecks the current head and route before attempting the round again.
 
 `--test-slots N` bounds expensive local gates. For each lint/test/build command,
@@ -233,7 +254,19 @@ CI_DEFER_CONFIGURED="<true iff ci.defer is present and non-null; otherwise false
 Set `FAST_MODE` and `DEFER_CI_MODE` to `on` for their positive flags, `off` for
 their negative flags, or `auto` when neither form is passed. Reject supplying
 both forms of either option. Resolve the modes using the pinned reviewer
-engine before preparing the deferred CI hold or launching a review:
+engine before preparing the deferred CI hold or launching a review.
+Keep the automatic candidate separate from any explicitly required reviewer.
+
+```bash
+OTHER_ENGINE="$ALSO_REVIEW_WITH"
+if [ -z "$OTHER_ENGINE" ] && [ "$REVIEWER_PINNED" != true ]; then
+  for candidate in codex claude antigravity; do
+    if [ "$candidate" != "$IMPLEMENTER_ENGINE" ] && [ "$candidate" != "$REVIEWER_ENGINE" ]; then
+      OTHER_ENGINE="$candidate"
+    fi
+  done
+fi
+```
 
 ```bash
 DEFER_CI=false
@@ -252,7 +285,7 @@ fi
 REVIEW_ARGS=()
 if [ "$REVIEWER_ENGINE" = codex ] && [ "$FAST_MODE" != off ]; then
   REVIEW_ARGS=(--fast)
-elif [ "$FAST_MODE" = on ]; then
+elif [ "$FAST_MODE" = on ] && [ "${OTHER_ENGINE:-}" != codex ]; then
   echo 'BLOCKED: --fast is Codex-only' >&2
   exit 2
 fi
@@ -277,14 +310,16 @@ mkdir -p "$STATE_DIR"
 LEDGER="$STATE_DIR/$OWNER-$REPO-$PR"
 touch "$LEDGER"
 
-# Shared invocation flags and Claude defaults. Explicit model/effort flags pin
-# their slots for every round, regardless of the resolved reviewer engine.
+# Shared invocation flags and engine defaults. Explicit model/effort flags pin
+# their slots for the primary reviewer only.
 PINNED_MODEL="<--model value, if passed>"
 PINNED_EFFORT="<--effort value, if passed>"
 MODEL_PINNED="<true iff --model was passed>"
 EFFORT_PINNED="<true iff --effort was passed>"
 CLAUDE_BASE_MODEL="<claude_review_model.slug, or sonnet>"
 CLAUDE_BASE_EFFORT="<claude_review_model.effort, or high>"
+ANTIGRAVITY_BASE_MODEL="<antigravity_review_model.slug, or gemini-4-neon-high>"
+ANTIGRAVITY_BASE_EFFORT="<antigravity_review_model.effort, or high>"
 
 # Keep missing/null values empty until step 2 so a configured slug can also
 # serve as the follow-up model for projects without a followup_slug.
@@ -316,15 +351,18 @@ GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json number,state,isDraft,headRe
 # Authorship and engine scope were resolved from complete REST commit evidence.
 ```
 
-Require state OPEN and the CLI, canonical skill and verified credentials named
-by the route. Missing dependencies or permissions return BLOCKED. Claude uses
-the shared pins and Claude defaults above.
+Require state OPEN, the canonical skill and verified credentials named by the
+route. Let `run-review` check CLI availability after checking for reusable
+reviews. Never require a particular model login for automatic discovery.
+Report `unavailable_reviewers` when present. No verified independent review,
+a denied required operation or missing GitHub credentials means BLOCKED.
 
 The shared resolver enforces authorship independently of engine choice.
-Maintainer-opened PRs with Codex/Claude commit attribution are eligible; mixed
-provenance needs explicit --implementation-engine. --any-author is separately
-required when there is no agent evidence. Forward those exact options to both
-child skills and report any exception. Do not treat an exact PR number passed
+Maintainer-opened PRs with Codex, Claude or Gemini/Antigravity attribution
+are eligible. Mixed provenance needs explicit `--implementation-engine`.
+Without agent evidence also require `--any-author`. Forward those options and
+any explicit `--reviewer-engine` to both child skills and report any exception.
+Do not treat an exact PR number passed
 by this controller as an implicit authorship override.
 
 ### Bind to the PR's branch — before any round
@@ -419,8 +457,10 @@ paths.
 
 Launch and verify each independent reviewer through `bin/run-review` as specified
 in the shared routing contract. It inherits host permissions, captures reports,
-and verifies submitted GitHub evidence. Permission or authentication failures
-block; never change host policy to make a review succeed.
+and verifies submitted GitHub evidence. Automatic selection may skip a
+reviewer whose CLI is signed out before launch. A missing GitHub credential,
+a denied required operation or a failure after launch blocks the round.
+Never change host policy to make a review succeed.
 
 ## Deferred CI after preflight
 
@@ -512,19 +552,26 @@ account's text. `bin/run-review` performs the exact-head skip-check and returns
 verified evidence without another paid review if one exists. No CLI prose or
 bare marker can satisfy the gate.
 
-**2. Review.** For a Claude reviewer, bind the exact pair that `bin/run-review`
+**2. Review.** For Claude or Antigravity, bind the exact pair that `bin/run-review`
 receives:
 
 ```bash
-if [ "$REVIEWER_ENGINE" = claude ]; then
-  MODEL="$CLAUDE_BASE_MODEL"; EFFORT="$CLAUDE_BASE_EFFORT"
+if [ "$REVIEWER_ENGINE" = claude ] || [ "$REVIEWER_ENGINE" = antigravity ]; then
+  if [ "$REVIEWER_ENGINE" = antigravity ]; then
+    MODEL="$ANTIGRAVITY_BASE_MODEL"; EFFORT="$ANTIGRAVITY_BASE_EFFORT"
+  else
+    MODEL="$CLAUDE_BASE_MODEL"; EFFORT="$CLAUDE_BASE_EFFORT"
+  fi
   if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
   if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
+  PRIMARY_MODEL="$MODEL"
+  PRIMARY_EFFORT="$EFFORT"
 fi
 ```
 
-For a Codex reviewer, resolve the model again before each paid round.
-A previous invocation may already have submitted the first review.
+Run the next block when `REVIEWER_ENGINE` or `OTHER_ENGINE` is Codex.
+This keeps model settings intact when only the other engine is available. A previous invocation may already have
+submitted the first review. Preserve the primary's overrides separately.
 
 ```bash
 # Count only submitted reviews with this account's Codex marker bound to the
@@ -551,8 +598,15 @@ elif { [ -n "$ESCALATE_ABOVE" ] && [ "$SIZE" -gt "$ESCALATE_ABOVE" ]; } \
 else
   MODEL="${BASE_MODEL:-gpt-6.3-astra}"
 fi
-if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
-if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
+if [ "${REVIEWER_ENGINE:-codex}" = codex ]; then
+  if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
+  if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
+else
+  CODEX_MODEL="$MODEL"
+  CODEX_EFFORT="$EFFORT"
+  MODEL="$PRIMARY_MODEL"
+  EFFORT="$PRIMARY_EFFORT"
+fi
 ```
 
 `bin/first-matching-path` applies Python `fnmatch` (`CONVENTIONS.md` §2), not
@@ -563,10 +617,35 @@ Optional size thresholds count all files, including generated files and fixtures
 Risk triggers apply only to the first review. To request Astra on every round,
 pass `--model gpt-6.3-astra`. Pin effort separately with `--effort`.
 
-For Claude, skip the Codex escalation block entirely. Run `bin/run-review`
-with the selected model/effort and inspect its JSON and exit status. Pass an
-explicit `--slot-wait` through when supplied. A `SLOT_WAIT_TIMEOUT`/75 result
-is retryable queue expiry with no paid review; report it distinctly and stop.
+Build the reviewer options afresh each round. Pass model settings for the
+other candidate even on follow-ups so it can cover an unavailable primary.
+Only forward `--also-review-with` for an explicit pair. The runner checks
+GitHub history across invocation restarts.
+
+```bash
+REVIEWER_ARGS=()
+if [ "$N" -gt 1 ] || [ "$SINGLE_REVIEWER" = true ]; then
+  REVIEWER_ARGS+=(--single-reviewer)
+elif [ -n "$ALSO_REVIEW_WITH" ]; then
+  REVIEWER_ARGS+=(--also-review-with "$ALSO_REVIEW_WITH")
+fi
+if [ "$N" -eq 1 ] || [ "$REVIEWER_PINNED" != true ]; then
+  case "$OTHER_ENGINE" in
+    antigravity) REVIEWER_ARGS+=(--also-model "$ANTIGRAVITY_BASE_MODEL" --also-effort "$ANTIGRAVITY_BASE_EFFORT") ;;
+    claude) REVIEWER_ARGS+=(--also-model "$CLAUDE_BASE_MODEL" --also-effort "$CLAUDE_BASE_EFFORT") ;;
+    codex)
+      REVIEWER_ARGS+=(--also-model "$CODEX_MODEL" --also-effort "$CODEX_EFFORT")
+      if [ "$FAST_MODE" != off ]; then REVIEWER_ARGS+=(--also-fast); fi ;;
+    "") ;;
+    *) echo 'BLOCKED: unknown extra reviewer' >&2; exit 2 ;;
+  esac
+fi
+```
+
+Run `bin/run-review` once per round as shown in the routing reference.
+Inspect its JSON and exit status. Pass an explicit `--slot-wait` through
+when supplied. For `SLOT_WAIT_TIMEOUT`/75 report the queue expiry and any
+completed primary review, then stop.
 Other failures mean BLOCKED with no blind retry, engine substitution or
 self-review. Quote the BLOCKED JSON's `reason` and, when present, its
 `reviewer_session`, `reviewer_scratch` and `submitted_review` pointers
@@ -574,8 +653,14 @@ self-review. Quote the BLOCKED JSON's `reason` and, when present, its
 the reviewer posted before the round failed: the round stays BLOCKED, and a rerun
 at the same head reads it through step 1 with no new paid review.
 
-**3. Read the findings.** Use the helper's verified review ID/head and structured
-findings (summary plus inline). Missing/malformed evidence is BLOCKED. Apply
+**3. Read the findings.** Verify each review ID, engine and head in `reviews`
+when present. Use the combined top-level findings (summary plus inline) for
+one ledger pass, one round and one implementer pass. Preserve both sets of
+threads and links. One verified review suffices by default. A missing
+explicitly required review or malformed evidence blocks. Report the actual
+reviewing engines and any skipped CLI with its reason.
+If `completed_review` is present after failure, report that ID. Retry with
+the same options to reuse verified work at the same head. Apply
 the durable ledger below before responding. In orchestrated mode pause here
 for the parent checkpoint above. Otherwise classify:
 
@@ -660,7 +745,7 @@ instead of passing.
 **4. Implement and reply.** Re-run the branch-binding block first — the head moved if the
 previous round pushed — and the pre-push guard immediately before the push,
 which is a different check. Forward the pinned route and any explicit
-`--implementation-engine` and `--any-author` options to the implementer.
+`--implementation-engine`, `--reviewer-engine` and `--any-author` options to the implementer.
 The current implementation session performs the fixes; the reviewer never does.
 Then: read
 `../review-comments/SKILL.md` and follow it top to bottom, **skipping the section "The confirm gate
@@ -756,7 +841,7 @@ In standalone mode design pushback ("this approach is wrong") is **always** `BLO
 something you concede to in an unattended round. That call is the user's.
 
 Every verdict report also carries the review-model routing for **each paid
-round** — model, effort, fired risk trigger (if any), whether this was the
+reviewer in each round** — model, effort, fired risk trigger (if any), whether this was the
 first review, the source of each slot, and whether the loop passed `--fast`
 to the reviewer. For example, *"Round 1 used gpt-6.3-astra / xhigh from
 stack.yml because bin/install matched on the first review. Round 2 used
@@ -766,7 +851,7 @@ Without it the escalation is invisible and the next reader cannot tell a cheap
 round from an expensive one.
 
 Every verdict report also carries the implementation/reviewer engines and accounts,
-provenance source, final reviewed SHA and submitted review URL/ID, plus the `--any-author` exception if it was used,
+provenance source, final reviewed SHA and each submitted review URL/ID, plus the `--any-author` exception if it was used,
 and — when `review_gate.skill_path` is null — the one-line statement that rounds
 ran without a project review gate.
 

@@ -23,6 +23,15 @@ def start(*members):
                         for n in members])
 
 
+def paired_review(priority=1):
+    head = f'{1:040x}'
+    low = dict(title='Handle  null?!', path='file', priority=3)
+    high = dict(low, title='Handle null', priority=priority)
+    primary = dict(head=head, engine='codex', review_id=1, findings=[low], status='REVIEW_CLEAR')
+    second = dict(head=head, engine='claude', review_id=2, findings=[high], status='FINDINGS')
+    return dict(primary, findings=[high], status='FINDINGS', reviews=[primary, second])
+
+
 class Batch(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -72,6 +81,49 @@ class Batch(unittest.TestCase):
         self.assertEqual(self.review(22)['rounds'], 22)
         self.gate('release', 22)
         self.assertEqual(self.finish(22)['tracks']['APP-1']['action'], 'MERGED')
+
+    def test_pair_counts_once_and_binds_both_ids_across_resumes(self):
+        journal(self.path, start(1, 2))
+        self.plan()
+        report = paired_review(priority=2)
+        primary, second = report['reviews']
+        self.send('bind', pr=1, head=report['head'], branch='work/1')
+        for data in (report, dict(report, reused=True)):
+            row = self.send('review', pr=1, head=report['head'], review=data)['tracks']['APP-1']
+            self.assertEqual((row['rounds'], row['review_id'], row['priorities']), (1, 1, [2]))
+        single = report.copy()
+        del single['reviews']
+        for changed in (single, dict(report, reviews=[primary, dict(second, review_id=3)])):
+            with self.assertRaisesRegex(ValueError, 'conflicting review'):
+                self.send('review', pr=1, head=report['head'], review=changed)
+        self.gate('arbitrate', 1)
+        self.gate('release', 1, dispositions=[dict(result='backlog', evidence='APP-20')])
+        self.send('bind', pr=1, head=BASE, branch='work/1')
+        for rid in (1, 2):
+            with self.assertRaisesRegex(ValueError, 'review ID reused'):
+                self.send('review', pr=1, head=BASE, review=dict(primary, review_id=rid, head=BASE))
+        self.assertEqual(self.review(3)['rounds'], 2)
+
+    def test_pair_cannot_omit_or_downgrade_a_blocker(self):
+        journal(self.path, start(1, 2))
+        self.plan()
+        report = paired_review()
+        primary, second = report['reviews']
+        self.send('bind', pr=1, head=report['head'], branch='work/1')
+        saved = self.path.read_bytes()
+        for change in (dict(findings=[], status='REVIEW_CLEAR'),
+                       dict(findings=[dict(second['findings'][0], priority=2)]),
+                       dict(review_id=2), dict(reviews=[primary]),
+                       dict(reviews=[primary, dict(second, head=BASE)]),
+                       dict(reviews=[primary, dict(second, engine='codex')]),
+                       dict(reviews=[primary, dict(second, review_id=1)])):
+            with self.assertRaises(ValueError):
+                self.send('review', pr=1, head=report['head'], review=dict(report, **change))
+        self.assertEqual(saved, self.path.read_bytes())
+        row = self.send('review', pr=1, head=report['head'], review=report)['tracks']['APP-1']
+        self.assertEqual((row['action'], row['priorities']), ('FIX_AND_REREVIEW', [1]))
+        with self.assertRaisesRegex(ValueError, 'without P0 or P1'):
+            self.gate('arbitrate', 1)
 
     def test_round_two_parent_default_requires_linear_followups(self):
         rules = (HELPER.parents[1] / 'references' / 'review.md').read_text()

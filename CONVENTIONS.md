@@ -68,11 +68,14 @@ review_model:                   # which model reviews, and how hard — pr-loop 
   escalate_paths: []                # fnmatch globs; any matching changed path triggers
   escalated_effort: <effort|null>
 review_engines:                  # account→engine mapping; does not infer from logins
-  reviewer: codex                # codex | claude, null/missing → codex
-  implementer: claude            # the other engine, null/missing → claude
+  reviewer: codex                # codex | claude | antigravity, null/missing → codex
+  implementer: claude            # same choices, must differ, null/missing → claude
 claude_review_model:             # Claude review rounds only; no Codex flags
   slug: sonnet                  # null/missing → sonnet (alias, not immutable revision)
   effort: high                  # null/missing → high
+antigravity_review_model:        # optional, only for agy reviews
+  slug: gemini-4-neon-high       # announced default, or a supported agy alias
+  effort: high                   # announced default
 ci:
   checks: <required|all|none>   # PR checks /pr-loop needs green before CLEAN
   defer: null                 # configuring this enables deferred CI in pr-loop
@@ -128,10 +131,11 @@ Skills call the command by prompt, so a session that skips it, or passes the wro
 this machine does not hold, before anything posts. Reviews and answered threads belong
 to the account that wrote them and the loop ledger to the machine, so run one PR's review loop
 from one machine. Another machine's review does not satisfy `/triage` or `/pr-loop`
-here, because each checks the review's author against its own `identities.reviewer`.
+here, because each checks the review's author against its resolved reviewer account.
 
-`/pr-loop` uses documented defaults for missing `review_model` and
-`claude_review_model` settings. It pins and reports the model, effort and source
+`/pr-loop` uses documented defaults for missing or null `review_model`,
+`claude_review_model` and `antigravity_review_model` settings.
+It pins and reports the model, effort and source
 for each paid round. The first Codex review defaults to `gpt-6.3-astra`
 at `high`. A configured path or size trigger selects `escalated_slug` and
 `escalated_effort` (defaults `gpt-6.3-astra` and `xhigh`) on that review only.
@@ -149,10 +153,23 @@ implementation from complete commit attribution, with a legacy bot-opener
 fallback only when no commit signals exist. Explicit --implementation-engine
 resolves mixed provenance; absent agent evidence also requires --any-author.
 The maintainer opening a PR does not select an engine. Account mapping defaults
-preserve the Claude implementation → Codex review flow without changing existing
-configuration. The implementation host controls fixes; host mismatch blocks
-without automatic delegation. Claude settings never inherit review_model or
---fast. Review reuse requires account, actual engine and exact head evidence.
+send Claude and Antigravity implementations to Codex for review. A Codex
+implementation swaps accounts and uses Claude for review by default. Set
+`review_engines.implementer: antigravity` to use that account for Antigravity
+instead of Claude. An explicit `--reviewer-engine` selects a different engine
+from the implementation without changing account attribution. No extra login
+is required. The implementation host controls fixes. Host mismatch blocks
+without automatic delegation. Claude and Antigravity never inherit
+`review_model` or `--fast`. Review reuse requires account, actual engine
+and exact head evidence.
+
+The loop tries both independent engines on the first reviewed head and
+requires at least one verified submission. If either CLI is absent, signed
+out or incompatible, the available engine can review alone. Later heads
+use one. `--single-reviewer` limits launches to one. `--reviewer-engine`
+alone pins one required engine. `--also-review-with` requires both reviews
+on the first head. A failed launch or unverifiable submission blocks. Both
+engines use their own settings and the same verified reviewer account.
 
 **Missing-key policy — never silently default.** Apply the documented defaults
 for optional settings. A skill missing a required key either asks the user (interactive judgment calls) or refuses

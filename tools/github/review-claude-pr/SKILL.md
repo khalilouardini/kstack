@@ -1,7 +1,7 @@
 ---
 name: review-claude-pr
-version: 0.9.0
-description: Review an open agent-built PR (Codex- or Claude-attributed, including maintainer-opened PRs) and immediately post prioritized P0–P3 findings as the configured reviewer account (Codex by default). Review-only — never edits, commits, pushes, approves, or resolves. Use when asked to "review the bot's PR", "review this PR as Codex", "review PR #N", or "/review-claude-pr [PR# | URL]". (kstack)
+version: 0.10.0
+description: Review an open agent-built PR, including one opened by a maintainer, and immediately post prioritized P0–P3 findings as the resolved reviewer account. Never edit, commit, push, approve or resolve. Use when asked to "review the bot's PR", "review this PR as Codex", "review PR #N", or "/review-claude-pr [PR# | URL]". (kstack)
 ---
 
 # review-claude-pr — review agent-built work with the independent engine
@@ -10,7 +10,7 @@ description: Review an open agent-built PR (Codex- or Claude-attributed, includi
 
 A PR authored by the consuming repo's implementer identity is open and needs a
 defect-first review published from the reviewer account (Codex by default).
-Invoke as `/review-claude-pr [PR# | URL] [--implementation-engine codex|claude] [--any-author]`, or with no target to run the resolution
+Invoke as `/review-claude-pr [PR# | URL] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--any-author]`, or with no target to run the resolution
 ladder below. This is the reviewer half of the review loop: it finds and posts
 defects, and never answers, fixes, or resolves them — that is
 `tools/github/review-comments`, and the unattended pairing of the two is
@@ -31,9 +31,9 @@ JSON object when it does: those logins replace the block, and the report states 
 `source`. Non-zero exit → **refuse**, quoting its message.
 
 - **`identities.maintainer`** — required for verified bootstrap reads and role resolution.
-- **`identities.reviewer`** — the review-agent gh login, normally Codex, that
-  publishes every review. Missing or null → **refuse**, naming
-  `identities.reviewer`. Called `$REVIEWER` below.
+- **`identities.reviewer`** — the default review-agent gh login, normally
+  Codex. Missing or null → **refuse**, naming `identities.reviewer`. Use the
+  resolved `$REVIEWER` even when the route swaps accounts.
 - **`identities.implementer`** — default implementation account. Required for
   routing; missing/null refuses. Authorship exceptions do not invent identities.
   The shared engine contract resolves both roles for this PR.
@@ -154,6 +154,9 @@ selection through unchanged. Reuse only a submitted review by the resolved
 account with the exact engine marker, matching attribution and commit_id at the
 current head. Paginate reviews and inline comments; conversation comments never
 count. Follow the shared contract's evidence validation. A new head needs review.
+When two engines review the first head, perform only your assigned review.
+A different engine's review under the same login cannot satisfy your assignment.
+Inspect the diff independently and post your own exact-head review.
 
 ## 2. Inspect exactly what would merge
 
@@ -280,7 +283,7 @@ Cleanup is never a required step: see "Temporary files and cleanup".
 
 This rule is prompt-level. Under run-review the runner still blocks a Claude round
 whose JSON envelope records any tool denial (`../pr-loop/references/routing.md`),
-so it takes effect for Codex reviewers and for standalone reviews.
+so it takes effect for Codex and Antigravity reviewers and for standalone reviews.
 
 ### Project proof gate
 
@@ -383,14 +386,16 @@ Omit `Findings` when there are none. For a clean review, post a `COMMENT` review
 whose assessment says `No findings.` and still includes the actual engine attribution and
 idempotency marker.
 
-Set REVIEWER_LABEL to Codex/Claude and REVIEW_MARKER to codex-review/claude-review
-from the actual engine. Re-read the remote head before submission; stop on drift.
-Set `commit_id` explicitly to the full reviewed head SHA. Preserve the existing
-Codex marker exactly; the Claude counterpart differs only by engine:
+Set REVIEWER_LABEL to Codex, Claude or Antigravity from the actual engine.
+An Antigravity reviewer writes `**Review performed by Antigravity.**`.
+Re-read the remote head before submission and stop on drift.
+Set `commit_id` explicitly to the full reviewed head SHA. Include exactly
+one corresponding marker in the review body.
 
 ```text
 <!-- codex-review head:<full-head-sha> -->
 <!-- claude-review head:<full-head-sha> -->
+<!-- antigravity-review head:<full-head-sha> -->
 ```
 
 Submit through the GitHub review API so the body, event, and ordered inline

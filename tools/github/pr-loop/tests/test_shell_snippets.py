@@ -200,6 +200,7 @@ class ModeDefaultTests(ShellCase):
             ({}, 'true|--fast'),
             ({'CI_CHECKS': 'required'}, 'true|--fast'),
             ({'REVIEWER_ENGINE': 'claude'}, 'true|'),
+            ({'REVIEWER_ENGINE': 'antigravity'}, 'true|'),
             ({'CI_DEFER_CONFIGURED': 'false', 'CI_CHECKS': 'none'}, 'false|--fast'),
             ({'FAST_MODE': 'off'}, 'true|'),
             ({'DEFER_CI_MODE': 'off'}, 'false|--fast'),
@@ -215,6 +216,7 @@ class ModeDefaultTests(ShellCase):
     def test_unsupported_modes_block(self, argv):
         cases = [
             ({'REVIEWER_ENGINE': 'claude', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
+            ({'REVIEWER_ENGINE': 'antigravity', 'FAST_MODE': 'on'}, '--fast is Codex-only'),
             ({'CI_DEFER_CONFIGURED': 'false', 'DEFER_CI_MODE': 'on'}, 'requires ci.defer'),
             ({'CI_CHECKS': 'none'}, 'requires ci.checks'),
             ({'CI_CHECKS': 'requred'}, 'requires ci.checks'),
@@ -226,6 +228,47 @@ class ModeDefaultTests(ShellCase):
                 result = self.resolve(argv, **overrides)
                 self.assertEqual((result.returncode, result.stdout), (2, ''), result.stderr)
                 self.assertIn(expected, result.stderr)
+
+    @each_shell
+    def test_review_options_preserve_auto_discovery_and_per_engine_settings(self, argv):
+        neon = '--also-model neon-pin --also-effort high'
+        claude = '--also-model sonnet --also-effort medium'
+        codex = '--also-model astra-pin --also-effort xhigh --also-fast'
+        for settings, first, later in [
+            ({}, neon, '--single-reviewer ' + neon),
+            ({'IMPLEMENTER_ENGINE': 'antigravity'}, claude, '--single-reviewer ' + claude),
+            ({'REVIEWER_ENGINE': 'antigravity'}, codex, '--single-reviewer ' + codex),
+            ({'REVIEWER_PINNED': 'true'}, '', '--single-reviewer'),
+            ({'SINGLE_REVIEWER': 'true'}, '--single-reviewer ' + neon, '--single-reviewer ' + neon),
+            ({'ALSO_REVIEW_WITH': 'antigravity'}, '--also-review-with antigravity ' + neon,
+             '--single-reviewer ' + neon),
+            ({'ALSO_REVIEW_WITH': 'antigravity', 'REVIEWER_PINNED': 'true'},
+             '--also-review-with antigravity ' + neon, '--single-reviewer'),
+        ]:
+            values = dict(ALSO_REVIEW_WITH='', SINGLE_REVIEWER='false', FAST_MODE='auto',
+                REVIEWER_PINNED='false', REVIEWER_ENGINE='codex', IMPLEMENTER_ENGINE='claude',
+                ANTIGRAVITY_BASE_MODEL='neon-pin', ANTIGRAVITY_BASE_EFFORT='high',
+                CLAUDE_BASE_MODEL='sonnet', CLAUDE_BASE_EFFORT='medium',
+                CODEX_MODEL='astra-pin', CODEX_EFFORT='xhigh')
+            script = assignments(**dict(values, **settings)) + fence('OTHER_ENGINE="$ALSO_REVIEW_WITH"')
+            script += 'for N in 1 2; do\n' + fence('REVIEWER_ARGS=()')
+            script += 'printf "%s\\n" "${REVIEWER_ARGS[*]}"\ndone\n'
+            result = subprocess.run([*argv, '-c', script], capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout.splitlines()), (0, [first, later]),
+                             (settings, result.stderr))
+
+    @each_shell
+    def test_engine_specific_defaults_and_overrides(self, argv):
+        for engine, pinned, expected in [('claude', 'false', 'sonnet|medium'),
+                                         ('antigravity', 'false', 'gemini-4-neon-high|high'),
+                                         ('antigravity', 'true', 'project-alias|low')]:
+            script = assignments(REVIEWER_ENGINE=engine, CLAUDE_BASE_MODEL='sonnet',
+                                 CLAUDE_BASE_EFFORT='medium', ANTIGRAVITY_BASE_MODEL='gemini-4-neon-high',
+                                 ANTIGRAVITY_BASE_EFFORT='high', MODEL_PINNED=pinned, EFFORT_PINNED=pinned,
+                                 PINNED_MODEL='project-alias', PINNED_EFFORT='low')
+            script += fence('MODEL="$ANTIGRAVITY_BASE_MODEL"')
+            script += 'printf "%s|%s\\n" "$MODEL" "$EFFORT"\n'
+            self.assertEqual(subprocess.check_output([*argv, '-c', script], text=True), expected + '\n')
 
 
 class FirstReviewTriggerTests(ShellCase):
@@ -266,6 +309,13 @@ class FirstReviewTriggerTests(ShellCase):
     def test_first_review_on_a_matching_path_escalates(self, argv):
         result = self.trigger(argv, ['bin/**'], ['README.md', 'bin/check-stack'])
         self.assert_route(result, 'bin/check-stack', 'gpt-6.3-astra', 'xhigh')
+
+    @each_shell
+    def test_extra_codex_risk_trigger_preserves_primary_pins(self, argv):
+        result = self.trigger(argv, ['bin/**'], ['bin/check-stack'], REVIEWER_ENGINE='antigravity',
+                              PRIMARY_MODEL='neon-pin', PRIMARY_EFFORT='low',
+                              MODEL_PINNED='true', EFFORT_PINNED='true')
+        self.assert_route(result, 'bin/check-stack', 'neon-pin', 'low')
 
     @each_shell
     def test_no_matching_path_uses_astra_high(self, argv):

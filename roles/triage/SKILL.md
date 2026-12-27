@@ -1,6 +1,6 @@
 ---
 name: triage
-version: 0.7.0
+version: 0.8.0
 description: Score open work against scope and report PR intent, merge/CI, review-loop evidence and unresolved threads. Default PR-only; optional repeated project and label filters. Read-only proposal; never reviews, merges or closes. Use when asked to "triage the backlog", "clean up the open PRs", "which branches can we delete?", or "/triage [prs|branches|worktrees|all] [--project <name-or-ID>]... [--label <name>]...". (kstack)
 ---
 
@@ -349,7 +349,7 @@ and escape any literal pipes.
   green check as a readiness recommendation. The maintainer authorizes merges
   separately.
 - **Review stage** names the current observed phase or latest verified review
-  outcome for every open scored PR. Include the reviewer engine when verified
+  outcome for every open scored PR. Name each verified reviewer engine
   and show the invocation's exact round and cap when known, for example
   `Codex loop · round 9/10 · Reviewing` or
   `Codex loop · round 10/10 · ROUNDS_EXHAUSTED`. Keep the known round if the cap

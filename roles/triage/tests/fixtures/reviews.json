@@ -933,6 +933,48 @@
         "loop": "UNKNOWN",
         "merge_gate": true
       }
+    },
+    {
+      "name": "paired review with second engine summary blocker",
+      "facts": {
+        "implementer_engine": "claude",
+        "reviewer_engine": "codex",
+        "also_review_with": "antigravity",
+        "reviews": [
+          {
+            "nodes": [
+              {
+                "id": 101,
+                "author": "review-agent",
+                "state": "COMMENTED",
+                "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "body": "Review performed by Codex\n<!-- codex-review head:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->",
+                "findings": []
+              },
+              {
+                "id": 102,
+                "author": "review-agent",
+                "state": "COMMENTED",
+                "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "body": "Review performed by Antigravity\n<!-- antigravity-review head:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->",
+                "findings": ["P0"]
+              }
+            ],
+            "after": null,
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            }
+          }
+        ]
+      },
+      "expected": {
+        "review_ids": {"codex": 101, "antigravity": 102},
+        "review": "findings present",
+        "review_needed": "Yes · follow-up",
+        "clean_conditions": false,
+        "merge_gate": false
+      }
     }
   ]
 }
