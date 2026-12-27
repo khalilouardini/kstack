@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Validate ticket-level eval contract coverage; never execute evals or access Linear."""
+"""Check roadmap evals and delivery sections offline. Never execute evals or access Linear."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -98,19 +99,199 @@ def check(plan: object) -> tuple[list[str], int, int, int]:
     return errors, covered, len(tickets), proposed
 
 
+DELIVERY = {"unit", "implementation", "contract", "doc", "documentation", "eval-infrastructure"}
+OTHER = {"decision", "group", "container", "release", "eval", "research"}
+HEADINGS = ("Upstream seams", "Downstream consumers & required fields/interfaces",
+            "Hard scope fence (OUT of this ticket)")
+
+
+def literal(value: object) -> bool:
+    """One non-placeholder line, safe to render in the contract's text block."""
+    return (concrete(value) and value == value.strip() and len(value.splitlines()) == 1
+            and "```" not in value and value.lower() not in {"none", "na", "-"})
+
+
+def rows(value, where, fields, errors, *, allow_empty=False):
+    if allow_empty and value == []:
+        return
+    if not isinstance(value, list) or not value:
+        errors.append(f"{where} requires a nonempty array")
+        return
+    for index, row in enumerate(value):
+        if not isinstance(row, dict) or any(not literal(row.get(f)) for f in fields):
+            errors.append(f"{where}[{index}] requires concrete {', '.join(fields)}")
+        else:
+            yield row
+
+
+def interfaces(row, where, errors):
+    items = row.get("interfaces")
+    if not isinstance(items, dict) or not items or not all(
+        literal(name) and literal(shape) for name, shape in items.items()
+    ):
+        errors.append(f"{where}.interfaces requires a nonempty map of symbol to type or output")
+        return {}
+    return items
+
+
+def contracts(plan, contracts_only):
+    """Compare the independent coverage matrix with each producer before rendering."""
+    errors, blocks = [], {}
+    sha = plan.get("main_sha")
+    if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{40}", sha):
+        errors.append("main_sha requires the full verified default branch SHA")
+    tickets = {}
+    for ticket in rows(plan.get("tickets"), "tickets", ("key", "kind"), errors):
+        key, kind = ticket["key"], ticket["kind"]
+        if key in tickets:
+            errors.append(f"duplicate ticket key {key}")
+        tickets[key] = ticket
+        if kind not in DELIVERY and (contracts_only or kind not in OTHER):
+            errors.append(f"{key}: unsupported kind {kind!r}")
+
+    external = plan.get("external_consumers", [])
+    if not isinstance(external, list) or not all(
+        isinstance(key, str) and re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*", key) for key in external
+    ):
+        errors.append("external_consumers requires an array of resolved issue IDs")
+        external = []
+    if len(set(external)) != len(external) or set(external).intersection(tickets):
+        errors.append("external_consumers must be unique and outside the ticket inventory")
+
+    matrix = {}
+    consumers = set()
+    for row in rows(plan.get("requirements"), "requirements", ("producer", "consumer", "source"),
+                    errors, allow_empty=True):
+        producer, consumer = row["producer"], row["consumer"]
+        where = f"requirements[{producer} -> {consumer}]"
+        if tickets.get(producer, {}).get("kind") not in DELIVERY or producer == consumer:
+            errors.append(f"{where}: expected a distinct delivery producer")
+        if consumer not in tickets and consumer not in external:
+            errors.append(f"{where}: unresolved consumer")
+        consumers.add(consumer)
+        needs = matrix.setdefault(producer, {})
+        if consumer in needs:
+            errors.append(f"{where}: duplicate consumer")
+        needs[consumer] = (interfaces(row, where, errors), row["source"])
+
+    for key, ticket in tickets.items():
+        if ticket["kind"] not in DELIVERY:
+            continue
+        upstream, downstream, fence = [], [], []
+
+        def entries(field, fields, lines):
+            value = ticket.get(field)
+            if isinstance(value, dict) and set(value) == {"none_because"} and literal(value["none_because"]):
+                lines.append("None — " + value["none_because"])
+                return []
+            return rows(value, f"{key}.{field}", fields, errors)
+
+        if key in consumers and isinstance(ticket.get("upstream_seams"), dict):
+            errors.append(f"{key}.upstream_seams: a declared consumer must list its upstream seams")
+        for item in entries("upstream_seams", ("source", "invariant", "availability"), upstream):
+            state = item["availability"]
+            line = f"{state} | {item['source']} — {item['invariant']}"
+            if state == "unavailable" and literal(item.get("prerequisite")):
+                line += f" | requires {item['prerequisite']}"
+            elif state != "verified" or "prerequisite" in item:
+                errors.append(f"{key}.upstream_seams: expected verified or unavailable with prerequisite")
+            upstream.append(line)
+
+        needs = matrix.get(key, {})
+        seen = set()
+        for item in entries("downstream_consumers", ("consumer",), downstream):
+            consumer = item["consumer"]
+            where = f"{key}.downstream_consumers[{consumer}]"
+            if consumer in seen:
+                errors.append(f"{where}: duplicate consumer")
+            seen.add(consumer)
+            actual = interfaces(item, where, errors)
+            if consumer not in needs:
+                errors.append(f"{where}: missing requirements row")
+                continue
+            expected, source = needs[consumer]
+            if actual != expected:
+                changed = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
+                errors.append(f"{where}: interfaces differ from requirements for {', '.join(changed)}")
+            downstream.append(f"{consumer} — {source}")
+            downstream.extend(f"  {name}: {shape}" for name, shape in actual.items())
+        for missing in sorted(needs.keys() - seen):
+            errors.append(f"{key}.downstream_consumers missing {missing}")
+
+        for row in rows(ticket.get("out_of_scope"), f"{key}.out_of_scope", ("exclude", "until"), errors):
+            fence.append(f"{row['exclude']} | until {row['until']}")
+        upstream.insert(0, f"Delivery contract v2 | default branch @ {sha}")
+        blocks[key] = "\n\n".join(
+            f"## {heading}\n\n```text\n" + "\n".join(lines) + "\n```"
+            for heading, lines in zip(HEADINGS, (upstream, downstream, fence))
+        )
+    return errors, blocks
+
+
+def matches(body, block):
+    # Linear may normalize the code fence language, blank lines and CRLF.
+    def normalize(text):
+        lines = (line.rstrip() for line in text.splitlines())
+        return ["```" if line in {"```text", "```plaintext"} else line for line in lines if line]
+
+    lines, expected = normalize(body), normalize(block)
+    headings = ["## " + heading for heading in HEADINGS]
+    if any(lines.count(heading) != 1 for heading in headings):
+        return False
+    start = lines.index(headings[0])
+    end = start + len(expected)
+    return lines[start:end] == expected and (end == len(lines) or lines[end].startswith("## "))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--for-publication", action="store_true", help="refuse legacy plans")
+    mode.add_argument("--contracts-only", action="store_true", help="only check standalone delivery contracts")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--render", metavar="KEY", help="print the exact Linear contract sections")
+    action.add_argument("--check-body", nargs=2, metavar=("KEY", "PATH"), help="compare full Linear Markdown")
     args = parser.parse_args()
     try:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
+        if args.check_body:
+            body = Path(args.check_body[1]).read_text(encoding="utf-8")
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    errors, covered, total, proposed = check(plan)
+
+    if not isinstance(plan, dict):
+        print("ERROR: expected a JSON object", file=sys.stderr)
+        return 1
+    errors, blocks = [], {}
+    if not args.contracts_only:
+        errors, covered, total, proposed = check(plan)
+    if "schema_version" not in plan:
+        if args.for_publication or args.contracts_only or args.render is not None or args.check_body:
+            errors.append("legacy plan: schema_version 2 required for publication")
+        else:
+            print("WARNING: legacy evals only, ticket contracts unchecked", file=sys.stderr)
+    elif type(plan["schema_version"]) is not int or plan["schema_version"] != 2:
+        errors.append("unsupported schema_version (expected 2)")
+    else:
+        problems, blocks = contracts(plan, args.contracts_only)
+        errors.extend(problems)
+    if not errors and (args.render is not None or args.check_body):
+        key = args.check_body[0] if args.check_body else args.render
+        if key not in blocks:
+            errors.append(f"{key}: no delivery contract")
+        elif args.check_body and not matches(body, blocks[key]):
+            errors.append(f"{key}: saved contract sections differ from --render or are duplicated")
+        elif args.render is not None:
+            print(blocks[key])
+            return 0
     for error in errors:
         print(f"ERROR: {error}", file=sys.stderr)
-    print(f"Eval contracts: {covered}/{total} tickets structurally complete; {proposed} proposed criteria.")
+    if not args.contracts_only:
+        print(f"Eval contracts: {covered}/{total} tickets structurally complete; {proposed} proposed criteria.")
+    if not errors and "schema_version" in plan:
+        print(f"Delivery contracts checked: {len(blocks)}.")
     print("This checks the supplied inventory only; no eval was run and no scope or threshold was approved.")
     return 1 if errors else 0
 

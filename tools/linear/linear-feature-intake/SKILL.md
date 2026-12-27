@@ -1,6 +1,6 @@
 ---
 name: linear-feature-intake
-version: 0.2.1
+version: 0.3.0
 description: Turn a gated feature request into the correct Linear records — and nothing else. Searches for equivalent existing work first, then executes only the disposition a product-manager verdict block implies: no ticket for OUT, one research issue for NEEDS-EVIDENCE, one backlog issue for a future milestone, a meta issue plus children for the active one. Never overrides the verdict. Use when asked to "file this", "create the tickets for this", or "/linear-feature-intake …". (kstack)
 ---
 
@@ -190,6 +190,11 @@ resolved from the workspace contract, never typed from memory.
 | `EVIDENCE` | Upsert **one** issue: the customer-research question, at the contract's `backlog`-type status, with its ownership label for commercial work, in the project the contract designates for customer discovery. It is blocked *on the answer*, stated in the description — not by a relation onto another issue. |
 | `BACKLOG` | Upsert **one** issue in the project the contract maps that future milestone to, at the `backlog`-type status, no children, no spec. |
 | `SPEC` | Run `/spec`. On owner approval, upsert one meta issue plus its implementation children. |
+
+For any implementation, contract or documentation issue, including a
+single-PR parent, follow the [standalone delivery checks](../linear-roadmap-create/references/linear-writes.md#delivery-sections-and-read-back)
+before writing and on read-back. Apply these to the deliverable itself,
+including when updating an existing ticket.
 
 **`STOP` in detail.** An `OUT` verdict never becomes a backlog feature — that is the
 laundering path the gate exists to close. What survives is the decision audit: if a

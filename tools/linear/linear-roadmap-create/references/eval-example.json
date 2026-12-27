@@ -1,10 +1,38 @@
 {
+  "schema_version": 2,
+  "main_sha": "0123456789abcdef0123456789abcdef01234567",
+  "requirements": [
+    {
+      "producer": "unit-idempotence",
+      "consumer": "unit-import-status-ui",
+      "interfaces": {"ImportResult.state": "interrupted or completed", "ImportResult.record_count": "int"},
+      "source": "unit-import-status-ui / review-import-status / pass_condition"
+    },
+    {
+      "producer": "unit-import-status-ui",
+      "consumer": "gate-import",
+      "interfaces": {"Resume": "Resumes the interrupted import in its original workspace."},
+      "source": "gate-import / app-retry / procedure"
+    }
+  ],
   "tickets": [
     {
       "key": "unit-idempotence",
       "kind": "unit",
       "frontend": false,
       "outcome": "Retrying the same import does not duplicate stored records.",
+      "upstream_seams": [
+        {"source": "records.canonical_id", "invariant": "Aliases resolve to one ID per workspace.", "availability": "verified"}
+      ],
+      "downstream_consumers": [
+        {
+          "consumer": "unit-import-status-ui",
+          "interfaces": {"ImportResult.state": "interrupted or completed", "ImportResult.record_count": "int"}
+        }
+      ],
+      "out_of_scope": [
+        {"exclude": "Cross-workspace deduplication", "until": "An approved consumer requires shared record identity."}
+      ],
       "evals": [
         {
           "id": "retry-once",
@@ -48,6 +76,20 @@
       "frontend": true,
       "frontend_review": {"eval_id": "review-import-status", "modes": ["localhost", "screenshots"]},
       "outcome": "Users can distinguish an interrupted import from a completed one and resume it from the status screen.",
+      "upstream_seams": [
+        {
+          "source": "imports.ImportResult",
+          "invariant": "The importer does not expose interruption state and canonical record count together.",
+          "availability": "unavailable",
+          "prerequisite": "Merge unit-idempotence and verify ImportResult.state and ImportResult.record_count on main."
+        }
+      ],
+      "downstream_consumers": [
+        {"consumer": "gate-import", "interfaces": {"Resume": "Resumes the interrupted import in its original workspace."}}
+      ],
+      "out_of_scope": [
+        {"exclude": "Automatic retries", "until": "A consumer requires recovery without a user action."}
+      ],
       "evals": [
         {
           "id": "review-import-status",

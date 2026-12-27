@@ -41,15 +41,17 @@ function selectCandidates(input) {
     const reasons = keys => keys.filter(k => c.checks[k].state !== 'SATISFIED').map(k =>
       ({code:k.toUpperCase(), ...c.checks[k]}));
     const planReasons = reasons(planChecks), buildReasons = reasons(checks);
-    if (c.ownership.state !== 'INACTIVE') {
-      const r = {code:'OWNERSHIP',state:c.ownership.state === 'ACTIVE' ? 'UNSATISFIED' : 'UNKNOWN',
-        source:c.ownership.source,detail:c.ownership.state === 'ACTIVE' ? 'Resume existing work' : 'Verify writer ownership'};
+    // Ownership prevents a second start. Only verified planning gates allow a resume.
+    const resumable = c.ownership.state === 'ACTIVE' && !planReasons.length;
+    if (resumable || c.ownership.state === 'UNKNOWN') {
+      const r = {code:'OWNERSHIP',state:resumable ? 'UNSATISFIED' : 'UNKNOWN',
+        source:c.ownership.source,detail:resumable ? 'Resume existing work' : 'Verify writer ownership'};
       planReasons.push(r); buildReasons.push(r);
     }
     if (!c.file_scope?.length) buildReasons.push({code:'FILE_SCOPE',state:'UNKNOWN',
       source:input.snapshot_id,detail:'Read-only scope mapping required before implementation selection'});
     const state = rs => rs.some(r => r.state === 'UNSATISFIED') ? 'BLOCKED' : rs.length ? 'UNKNOWN' : 'ELIGIBLE';
-    return {...c,plan:{state:state(planReasons),reasons:planReasons},
+    return {...c,resumable,plan:{state:state(planReasons),reasons:planReasons},
       build:{state:state(buildReasons),reasons:buildReasons},warnings:[...c.external_overlaps]};
   }).sort((a,b) => Number(b.active_release)-Number(a.active_release) || a.priority-b.priority || compare(a.issue_id,b.issue_id));
   const pairs = new Map(), key = (a,b) => JSON.stringify([a,b].sort(compare));
@@ -103,7 +105,7 @@ function selectCandidates(input) {
   const planningIds=planning.slice(0,input.requested).map(c => c.issue_id);
   const outcomes=candidates.map(c => {
     let disposition=selected.includes(c.issue_id) ? 'SELECTED' :
-      c.ownership.state==='ACTIVE' ? 'ACTIVE' : planningIds.includes(c.issue_id) ? 'PLANNING' :
+      c.resumable ? 'ACTIVE' : planningIds.includes(c.issue_id) ? 'PLANNING' :
       planning.includes(c) ? 'PLANNING_QUEUED' : c.build.state==='ELIGIBLE' ? 'SEQUENCED' :
       c.plan.state==='BLOCKED' ? 'BLOCKED' : 'UNKNOWN';
     const constraints=selected.filter(id => id!==c.issue_id).map(id => pairs.get(key(id,c.issue_id)))

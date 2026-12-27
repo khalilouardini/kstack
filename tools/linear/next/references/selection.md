@@ -8,6 +8,23 @@ Resolve newer owner decisions against older exclusions before declaring scope
 blocked. Read full relevant scope sections and keep the original acceptance.
 Count only blocking relations as Linear blockers. Mark missing evidence UNKNOWN.
 
+For selection, named dispatch and resume, follow upstream decision gates
+through direct and transitive blockers and explicit prerequisites. Read the
+specific decision rows and dated owner evidence. Even on a completed issue,
+a required founder decision still `Pending` blocks dispatch. Cite the gate ID
+and missing decision. Set `scope_plan` to UNSATISFIED (UNKNOWN if evidence
+cannot be verified) to exclude both planning and building. Ignore unrelated
+pending items and honor explicit superseding decisions. For a prerequisite
+that only applies to build, use `scope_build` and permit only separately
+authorized planning. Retain merge, enablement, evaluation signoff and
+release conditions at their own stage. An open native blocker still excludes planning.
+
+Active ownership prevents a duplicate start. Only an `ACTIVE` disposition
+permits resume. A failed `scope_plan` or `native` check returns `BLOCKED`,
+and missing proof returns `UNKNOWN` unless another planning check fails.
+Report the cited gap without a resume instruction. Build checks still
+apply before edits.
+
 ## Collect once, explain every candidate
 
 Use next's complete paginated project/milestone pool and existing scope filters.
@@ -43,7 +60,9 @@ The JSON input contains:
   UNSATISFIED or UNKNOWN. Cite scope and current repository blockers for
   planning and implementation separately. Verify every native Linear blocker
   before planning. Verify any required foundation on the default branch before
-  recommending implementation. A narrower approved planning boundary can
+  recommending implementation. Check actual inputs and outputs at the
+  remote default SHA. Missing or incompatible producers fail `foundation`,
+  even when the cited PR merged. A narrower approved planning boundary can
   permit mapping files while implementation prerequisites remain unresolved.
 - `external_overlaps`: per-candidate array of `{work, files, source}` naming
   external PRs/worktrees and exact paths, or empty after checking. Unknown external

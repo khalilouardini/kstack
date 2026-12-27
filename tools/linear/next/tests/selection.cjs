@@ -19,6 +19,22 @@ test('shared files warn without reducing capacity, including active peers',()=>{
   s.candidates[0].ownership.state='ACTIVE';r=select(s);
   assert.deepEqual(r.selected_ids,['T-1','T-2']);assert.equal(r.outcomes[0].disposition,'ACTIVE');
 });
+test('active work can resume only with verified planning scope and native blockers',()=>{
+  for(const key of ['scope_plan','native']) {
+    for(const [state,expected] of [['UNSATISFIED','BLOCKED'],['UNKNOWN','UNKNOWN']]) {
+      const s=snapshot(1), c=s.candidates[0];
+      c.ownership.state='ACTIVE';c.checks[key].state=state;
+      const r=select(s), outcome=r.outcomes[0];
+      assert.equal(outcome.disposition,expected);assert.equal(outcome.plan.state,expected);
+      assert.equal(outcome.plan.reasons[0].code,key.toUpperCase());
+      assert.deepEqual(r.selected_ids,[]);assert.deepEqual(r.planning_ids,[]);
+    }
+  }
+  const s=snapshot(1);s.candidates[0].ownership.state='ACTIVE';
+  s.candidates[0].checks.foundation.state='UNSATISFIED';
+  const outcome=select(s).outcomes[0];
+  assert.equal(outcome.disposition,'ACTIVE');assert.equal(outcome.build.state,'BLOCKED');
+});
 test('greedy trap chooses maximum first',()=>{
   const s=snapshot();s.pairs[0].relation=s.pairs[1].relation='INCOMPATIBLE';
   const r=select(s);assert.deepEqual(r.selected_ids,['T-1','T-2']);assert.equal(r.capacity.optimal,true);

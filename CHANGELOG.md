@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Linear delivery tickets carry checked upstream dependencies, consumer interfaces
+  and exclusions. Dispatch verifies decisions, posts the approval plan on the
+  issue and reads Plan Check replies before edits. Unversioned roadmap archives
+  retain their original eval checks.
+
 - `/unit-test-audit` checks for test bloat and reliability issues. Use `--fix` to apply verified changes to tests and fixtures.
 
 - Added an optional macOS updater with validated releases, shared instructions

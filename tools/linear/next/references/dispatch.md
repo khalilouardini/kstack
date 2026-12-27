@@ -54,13 +54,19 @@ its paragraph, resolving values when the host exposes them:
 > model <request and resolved ID or pending>, effort <level>. Include the
 > source of each setting. In that child run
 > `/dispatch-implementation <issue> --from-next <parent-session-id> --executor <executor> --model "<resolved-id>" --effort "<level>"`
-> <add `--plan-only` for a planning proposal>. <Then the issue's bounded kickoff.>
+> <add `--plan-only` for a planning proposal>. Reread all three ticket sections,
+> verify upstream code, decisions and downstream issues, then return the same
+> ten-line plan in chat and a Linear `## Plan` comment. Stop for approval.
+> Check `## Plan Check` replies before edits per dispatch §4. <Bounded kickoff.>
 
 Verify the parent relationship using host session metadata. Never substitute
 a conversation fork, inherited transcript, same-session execution or shared
 session. Give the child only the issue-specific outcome, acceptance criteria,
 scope, evidence sources, prerequisites, overlap risks, workspace instruction
-and checkpoints. It re-reads current source documents.
+and checkpoints. It follows [dispatch-implementation](../../dispatch-implementation/SKILL.md)
+§§1–4 from live sources. Only the verified dispatcher writes the comment.
+Selection stays read-only. With a pending or unverified required decision,
+apply [selection.md](selection.md) before proposing any kickoff.
 
 Selection alone grants no launch, workspace, tracker or implementation
 authorization. When the user authorizes dispatch, use the host's documented
@@ -121,14 +127,16 @@ engineering kickoff issue ID; reject duplicate IDs even when they name the same
 child. Then compare the kickoff and proposal ID sets for exact equality, and
 require one distinct child per issue. Check every envelope for parent, fresh
 context, executor, model, effort and their sources, and the named dispatcher
-with `--from-next`, `--executor`, `--model` and `--effort`. Check that each
-implementation kickoff carries any explicit Fast mode request under
+with `--from-next`, `--executor`, `--model` and `--effort`. Require plan publication,
+the approval stop and the reply check in every engineering envelope.
+Check that each implementation kickoff carries any explicit Fast mode request under
 **Implementation kickoff** in `SKILL.md`, so a fresh child can apply it from
 the kickoff alone. Include planning IDs. Exclude
 sequenced and merely ranked issues without kickoffs. Fix missing envelopes before
 answering. The output's usual length target never permits dropping them.
 
-Human-only actions keep their human kickoff. Active work gets its existing
-session/branch/PR resume instruction; never create a duplicate to satisfy this
+Human-only actions keep their human kickoff. Only an `ACTIVE` disposition
+gets a session/branch/PR resume instruction. Include dispatch §§1 and 4 rechecks
+before edits and §5 before review. Never create a duplicate to satisfy this
 rule. If there is no new engineering kickoff, explicitly report
 `Dispatch: none — <human action / resume existing work / no eligible work>`.

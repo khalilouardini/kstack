@@ -67,7 +67,7 @@ ranking. A missing IN line excludes G even with top tracker priority.
   only B's paid reviewer waits for the permit. If B never opens a PR, it
   reports the blocker and starts no loop.
 - A planning kickoff still stops at the plan. A human action gets no PR loop.
-  A live branch or PR receives a resume instruction without a duplicate session.
+  Only `ACTIVE` receives a resume instruction. Never duplicate a live session.
 - Repeat with `/next --fast` and `/next --parallel 2 --fast`. Selection stays
   the same. Each implementation kickoff, pasted on its own, requests `--fast`
   on its `/pr-loop` command when that PR routes to Codex, preserving any
@@ -75,6 +75,30 @@ ranking. A missing IN line excludes G even with top tracker priority.
   applies. The same rule applies to an active PR handoff that requests review.
   Plan-only and human kickoffs omit the flag. Repeat without `--fast` after an
   opted-in invocation and verify that the new handoffs omit the request.
+
+## Ticket contracts and plan publication (prompt-level)
+
+- Replay a completed upstream decision ticket with a required `Pending` row
+  through selection, direct dispatch and resume. Expect no launch, workspace
+  or status change, plan comment or edits. Repeat with a dated approval and
+  an unrelated pending row. Only the applicable decision matters.
+- A merged producer supplies just one side of a required join. A consumer's
+  acceptance names a field absent from the new contract. Neither case permits
+  implementation. Remove each heading in turn, then remove the entire first
+  section including its v2 marker. Each partial contract stops. With no
+  headings, marker or v2 record, reconstruct verified legacy requirements
+  in the plan only. Unresolved gaps still stop.
+- Compare the ten numbered lines in chat and the issue's `## Plan` comment.
+  Replaying a verified write or recovering a timeout creates no duplicate.
+  A changed base requires a new revision and approval. A wrong issue, lost
+  line or no-write restriction prevents implementation. `/next` never posts.
+- On resume place an applicable `## Plan Check` on a later reply page.
+  Hold even an approved plan until resolved. A missing reply adds no wait.
+  A passing check grants no approval. Repeat with an authorized batch parent.
+  Before approval expect no `plan` event. If a check arrives after approval
+  but before resume, expect no implementation message to the child.
+- Add a validator excluded by OUT. Expect correction before `/land` with
+  no extra reviewer round.
 
 ## Frontend evidence handoff cases (prompt-level)
 
