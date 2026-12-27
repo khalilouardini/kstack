@@ -165,6 +165,13 @@ spec_output_dir: null            # e.g. docs/product/specs
 # Set a repo-relative path to keep reports in the project, or an absolute path.
 triage_output_dir: null          # e.g. docs/triage
 
+# /next proposes a fresh child per issue. Explicit --executor, --model and
+# --effort override their respective keys. Selection never authorizes launch.
+dispatch:
+  implementation_engine: claude  # claude | codex | antigravity
+  implementation_model: null     # resolve the selected host's frontier model
+  implementation_effort: high    # verify this setting on the actual child
+
 # Which GitHub labels pr-label-sweep adds to open PRs, and when. Each rule names
 # one existing repo label; it fires when ANY of its matchers matches:
 #   linear_project — the linked issue's project (needs issue_prefix + tracker MCP)

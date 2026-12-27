@@ -181,6 +181,11 @@ Use `/next` for a recommendation and `/dispatch-implementation` to start a
 ticket. Review the plan before building, then use `/land` to open a PR and
 `/pr-loop` for independent review.
 
+Set [dispatch](tools/linear/next/references/dispatch.md) in `.agents/stack.yml`
+to choose the implementation executor, model and effort for `/next`. Override
+any setting for one invocation with `--executor`, `--model` or `--effort`.
+Review model and effort have separate settings.
+
 For an explicitly authorized batch of two or three tickets, the Claude Desktop
 parent can run `/orchestrate`. It checks each plan and supervises each child's
 `/land` and `/pr-loop --orchestrated`. After round two it immediately

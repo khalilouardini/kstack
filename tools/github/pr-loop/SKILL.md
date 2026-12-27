@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.18.0
+version: 0.18.1
 description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes. A different engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -836,6 +836,16 @@ For `--orchestrated`, apply the parent-controlled checkpoints above.
 | `CLEAN` | round produced no `P0`–`P2` findings, required frontend evidence was checked at the reviewed revision, and step 3a CI passed at that head (or `ci.checks: none`) | stop; merge only if `--merge` (below) |
 | `BLOCKED` | repeat finding, failing gate, missing/stale/unverified required frontend evidence, red or timed-out CI at a finding-free head, or a design-pushback finding you should not decide alone | stop, summarize the disagreement, ask nothing — the human reads it later |
 | `ROUNDS_EXHAUSTED` | hit `--max-rounds` | stop; list the still-open findings |
+
+On `ROUNDS_EXHAUSTED` include this table for the last reviewed head. Cite
+its SHA, report any unreviewed push separately and show zero only when
+verified. A new head still needs independent review.
+
+| Remaining findings | Count and evidence | Next action |
+|---|---|---|
+| P0/P1 · blocking | Count and links | Fix and obtain fresh independent review |
+| P2 · non-blocking | Count and links | Human decides whether to accept, defer or continue |
+| P3 · advisory | Count and links | Leave visible for the human |
 
 In standalone mode design pushback ("this approach is wrong") is **always** `BLOCKED`, never
 something you concede to in an unattended round. That call is the user's.

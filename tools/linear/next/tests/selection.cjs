@@ -85,5 +85,38 @@ test('exhaustive oracle and input order invariance for small pools',()=>{
     s.candidates.reverse();s.pairs.reverse();assert.deepEqual(select(s).selected_ids,r.selected_ids);
   }
 });
+function dispatch(config,...flags) {
+  const {spawnSync}=require('node:child_process');
+  const run=spawnSync(process.execPath,[require.resolve('../bin/resolve-dispatch'),...flags],
+                      {input:JSON.stringify(config),encoding:'utf8'});
+  if (run.status!==0) {
+    assert.equal(run.status,2);
+    assert.equal(run.stdout,'');
+    throw Error(run.stderr);
+  }
+  return JSON.parse(run.stdout);
+}
+test('dispatch requests resolve missing and null values with explicit sources',()=>{
+  for(const config of [null, {}, {implementation_engine:null,implementation_model:null,implementation_effort:null}])
+    assert.deepEqual(dispatch(config),{executor:'claude',model:null,effort:'high',
+      sources:{executor:'default',model:'default',effort:'default'}});
+});
+test('dispatch honors independent overrides and never replaces a model on engine change',()=>{
+  const config={implementation_engine:'codex',implementation_model:'pinned',implementation_effort:'medium'};
+  assert.deepEqual(dispatch(config,'--effort','high'),{executor:'codex',model:'pinned',effort:'high',
+    sources:{executor:'dispatch.implementation_engine',model:'dispatch.implementation_model',effort:'--effort'}});
+  assert.equal(dispatch(config,'--executor','claude').model,'pinned');
+  const model='Example Model (High)';
+  assert.deepEqual(dispatch(config,'--executor','antigravity','--model',model),
+    {executor:'antigravity',model,effort:'medium',
+     sources:{executor:'--executor',model:'--model',effort:'dispatch.implementation_effort'}});
+});
+test('malformed or ambiguous dispatch settings block',()=>{
+  for(const args of [[[]],[{implementation_engine:'unknown'}],[{implementation_effort:false}],
+      [{implementation_modle:'pin'}],[{implementation_model:''}],[{implementation_model:'a\nb'}],
+      [{},'--executor','any'],[{},'--model'],[{},'--effort',' '],[{},'--fast'],
+      [{},'--model','a','--model','b']])
+    assert.throws(()=>dispatch(...args),/Dispatch blocked/);
+});
 console.log(count+' selection tests passed');
 module.exports={snapshot};

@@ -13,6 +13,9 @@
 
 - Removed five skills and the publication workflow. `/next` checks scope,
   native Linear blockers and file overlaps directly. Roadmap creation stays.
+- `/next` accepts project defaults and per-run overrides for the implementation
+  executor, model and effort. Unverifiable settings block dispatch.
+  `/pr-loop` reports remaining blockers separately when its round budget ends.
 - `/pr-loop` announces a two-round default, adjustable with `--max-rounds`.
   Paperwork belongs in Questions unless a changed validator, governance script
   or contract schema has a concrete defect.
