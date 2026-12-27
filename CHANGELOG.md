@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+- Bound review rounds across invocations, escalate contested findings for a
+  human decision and limit plans, fixes and follow-up reviews to their scope.
 
 - Linear delivery tickets carry checked upstream dependencies, consumer interfaces
   and exclusions. Dispatch verifies decisions, posts the approval plan on the

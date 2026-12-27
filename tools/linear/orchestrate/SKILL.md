@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-version: 0.4.0
+version: 0.5.0
 description: Coordinate an explicitly authorized two- or three-ticket /next batch in the Claude Desktop parent through plan checks, independent review, deferred CI and ordered merges. Use when asked to "orchestrate this batch", "resume the launched batch", or "/orchestrate". (kstack)
 ---
 
@@ -36,9 +36,11 @@ for all composed skills and helpers.
    for all applicable workflows. Report independent providers outside its
    control. Only verified no-CI repositories with `ci.checks: none` skip CI.
 3. Initialize [the journal](references/journal.md) once or reconcile it with
-   host and remote state. Keep its path with the original dispatch. Only the
-   parent appends events. Verify scope, issue, project, child, worktree, branch
-   and remote head before acting. Read back uncertain actions before retrying.
+   host and remote state. Set optional `start.max_rounds` to a positive integer
+   (default 3 distinct reviewed heads per track). Keep the journal path with
+   the original dispatch. Only the parent appends events. Verify scope, issue,
+   project, child, worktree, branch and remote head before acting. Read back
+   uncertain actions before retrying.
 
 ## Check plans and supervise reviews
 
@@ -62,6 +64,13 @@ for all composed skills and helpers.
   to landing and rebase gates and pass `--test-slots N` on every loop invocation.
   Omit `--merge`. Apply [review and CI](references/review.md)
   at every step 3 checkpoint, including the Round 2 arbitration rule.
+- The journal returns `ESCALATE_HUMAN` on any findings at the cap, including
+  P0/P1. Send the [10-line Escalation Card](references/review.md#escalation-card).
+  Record a dated `human_override` to fix once, arbitrate or park. Neither
+  `ARBITRATE` nor `ESCALATE_HUMAN` permits another fix without that decision.
+- **Prompt-level** — children must never auto-fix, push fixes without a
+  parent `FIX` decision or revoke CI release. After release the parent must
+  journal `repair` and issue `FIX` before any repair or rebase push.
 - Reconcile all tracks on child notifications, timed waits and resume.
   Persist pending commands, evidence and next checks before waiting.
   Inspect child liveness, local edits, remote state and permits before

@@ -22,7 +22,7 @@ FAKE_GH = f'''#!{sys.executable}
 import os, sys
 args = sys.argv[1:]
 if args[0] == 'api':
-    print(os.environ['FAKE_REVIEWS'])
+    print(os.environ['FAKE_FILES' if args[-1].endswith('/files') else 'FAKE_REVIEWS'])
 elif args[:2] == ['pr', 'diff']:
     print(os.environ['FAKE_PATHS'])
 elif args[:2] == ['pr', 'view']:
@@ -251,7 +251,7 @@ class ModeDefaultTests(ShellCase):
                 CLAUDE_BASE_MODEL='sonnet', CLAUDE_BASE_EFFORT='medium',
                 CODEX_MODEL='astra-pin', CODEX_EFFORT='xhigh')
             script = assignments(**dict(values, **settings)) + fence('OTHER_ENGINE="$ALSO_REVIEW_WITH"')
-            script += 'for N in 1 2; do\n' + fence('REVIEWER_ARGS=()')
+            script += 'for REVIEW_ROUND in 1 2; do\n' + fence('REVIEWER_ARGS=()')
             script += 'printf "%s\\n" "${REVIEWER_ARGS[*]}"\ndone\n'
             result = subprocess.run([*argv, '-c', script], capture_output=True, text=True)
             self.assertEqual((result.returncode, result.stdout.splitlines()), (0, [first, later]),
@@ -282,6 +282,52 @@ class FirstReviewTriggerTests(ShellCase):
         self.scratch.mkdir()
         self.path = str(fake) + os.pathsep + os.environ['PATH']
 
+    def guard(self, argv, head, reviews, changed=1, options=''):
+        state = self.root / argv[0] / 'example-repo-16.loop.json'
+        (self.scratch / 'pr.json').write_text(json.dumps(dict(head=dict(sha=head), changed_files=changed)))
+        report = dict(status='FINDINGS', head=head, findings=[dict(priority=1, path='src/a')])
+        (self.scratch / 'round-1.json').write_text(json.dumps(report))
+        script = assignments(STACK_ROOT=STACK_ROOT, SCRATCH=self.scratch, PR=16, N=1,
+                             OWNER_REPO='example/repo', MAINTAINER_TOKEN='fixture',
+                             REVIEWER='review-bot', HEAD=head, LOOP_STATE=state)
+        script += f'GUARD_ARGS=({options})\nOVERRIDE_ARGS=()\n'
+        script += fence('GUARD_RESULT=$(')
+        script += 'printf "%s\\n" "${ROUND_ARGS[*]}"\n'
+        script += fence('loop-guard" record')
+        env = dict(os.environ, PATH=self.path, FAKE_REVIEWS=json.dumps(reviews),
+                   FAKE_FILES=json.dumps([[dict(filename='src/a', additions=12)]]))
+        return subprocess.run([*argv, '-c', script], cwd=self.root, env=env,
+                              capture_output=True, text=True)
+
+    @each_shell
+    def test_guard_carries_distinct_heads_through_invocation_restarts(self, argv):
+        first, second, third = ('a' * 40, 'b' * 40, 'c' * 40)
+        result = self.guard(argv, first, [[]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[0], '--review-round 1')
+        history = [[review('codex', 'review-bot')], [review('antigravity', 'review-bot')]]
+        for _ in range(2):
+            result = self.guard(argv, second, history)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            flags, summary = result.stdout.splitlines()
+            self.assertEqual(flags, '--review-round 2 --prev-reviewed-head ' + first)
+            self.assertEqual(json.loads(summary)['file_rounds'], {'src/a': 2})
+            previous = review('codex', 'review-bot', commit_id=second)
+            previous['body'] = previous['body'].replace(first, second)
+            history.append([previous])
+        result = self.guard(argv, third, history, options='--max-total-rounds 2')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['block_reason_code'], 'TOTAL_ROUND_CAP')
+        result = self.guard(argv, third, history)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[0], '--review-round 3 --prev-reviewed-head ' + second)
+
+    @each_shell
+    def test_guard_stops_on_incomplete_pr_files(self, argv):
+        result = self.guard(argv, 'a' * 40, [[]], changed=2)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('BLOCKED', result.stderr)
+
     def trigger(self, argv, globs, paths, reviews_json='[[]]', **overrides):
         values = dict(
             STACK_ROOT=STACK_ROOT, SCRATCH=self.scratch, PR=16, OWNER_REPO='example/repo',
@@ -292,6 +338,7 @@ class FirstReviewTriggerTests(ShellCase):
         values.update(overrides)
         script = assignments(**values)
         script += 'ESCALATE_PATHS=(' + ' '.join(shlex.quote(glob) for glob in globs) + ')\n'
+        (self.scratch / 'prior-reviews.json').write_text(reviews_json)
         script += fence('MATCHED_PATH=')
         script += 'printf "%s\\n" "$MATCHED_PATH" "$MODEL" "$EFFORT"\n'
         script += 'command -v sort >/dev/null && echo path-intact\n'

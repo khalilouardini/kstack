@@ -1,6 +1,7 @@
 """Deterministic boundaries for the prompt-driven loop. Stdlib, no shell eval."""
 import argparse
 from contextlib import contextmanager, ExitStack, nullcontext
+import fcntl
 import fnmatch
 import hashlib
 import sys
@@ -206,19 +207,22 @@ def review_evidence(reviews, comments, reviewer, engine, head):
                 status='FINDINGS' if any(f['priority'] <= 2 for f in findings) else 'REVIEW_CLEAR')
 
 
-def prior_review_count(reviews, reviewer, engine):
-    """Count submitted reviews with matching account, engine and commit marker."""
-    if engine not in ENGINES:
-        raise Blocked('invalid reviewer engine')
-    count = 0
+def submitted_heads(reviews, reviewer, engines):
+    """Yield the commit of each submitted review with matching account and engine marker."""
     for review in pages(reviews):
         body = review.get('body') or ''
+        head = review.get('commit_id')
         if ((review.get('user') or {}).get('login', '').casefold() == reviewer.casefold()
                 and review.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
                 and review.get('submitted_at')
-                and attributed(body, engine, review.get('commit_id'))):
-            count += 1
-    return count
+                and any(attributed(body, engine, head) for engine in engines)):
+            yield head
+
+
+def prior_review_count(reviews, reviewer, engine):
+    if engine not in ENGINES:
+        raise Blocked('invalid reviewer engine')
+    return sum(1 for _ in submitted_heads(reviews, reviewer, [engine]))
 
 
 def command(engine, repo, model, effort, prompt, report, fast=False):
@@ -679,8 +683,13 @@ def run_engine(args, repo, skill, report_dir, route, env, fresh, observed, scrat
         version = check_cli(cli, repo, reviewer_env, args.fast)
     except Blocked as exc:
         raise ReviewerUnavailable(str(exc)) from exc
+    scope = ''
+    if args.review_round >= 2:
+        scope = (f'Follow-up scope fence (Round {args.review_round}). Verify prior fixes and '
+                 f'audit only the incremental fix diff {args.prev_reviewed_head}..{args.head} '
+                 'for regressions. Do not run fresh adversarial fuzzing on untouched lines. ')
     prompt = (f'Read and follow the canonical review-only skill {skill}. Review exactly '
-              f'https://github.com/{args.owner_repo}/pull/{args.pr} at head {args.head}. '
+              f'https://github.com/{args.owner_repo}/pull/{args.pr} at head {args.head}. {scope}'
               f'Expected resolved route: {json.dumps(route)}. You are the {engine} reviewer; '
               'verify your actual engine matches. Recompute the route from complete live commits '
               'and stop on mismatch. The parent has authorized this exact review and posting it. '
@@ -837,11 +846,21 @@ def prior_count_main():
     parser = argparse.ArgumentParser(description='Count verified historical reviewer submissions')
     parser.add_argument('--reviews', required=True)
     parser.add_argument('--reviewer', required=True)
-    parser.add_argument('--engine', required=True, choices=sorted(ENGINES))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--engine', choices=sorted(ENGINES))
+    mode.add_argument('--before-head', help='count distinct other heads and print the last SHA')
     args = parser.parse_args()
     try:
         reviews = decode(Path(args.reviews).read_text())
-        print(prior_review_count(reviews, args.reviewer, args.engine))
+        if args.engine:
+            print(prior_review_count(reviews, args.reviewer, args.engine))
+            return
+        if not SHA.fullmatch(args.before_head):
+            raise Blocked('invalid current head')
+        # GitHub returns reviews in chronological order. A pair consumes one round.
+        heads = [head for head in submitted_heads(reviews, args.reviewer, ENGINES)
+                 if head != args.before_head]
+        print(len(set(heads)), heads[-1] if heads else '')
     except (Blocked, OSError, ValueError, TypeError, KeyError, AttributeError, TimeoutError) as exc:
         parser.exit(2, 'BLOCKED: ' + str(exc) + '\n')
 
@@ -874,6 +893,8 @@ def review_main():
     for key in ('repo-root', 'skill', 'owner-repo', 'head', 'route', 'model', 'effort', 'report-dir'):
         parser.add_argument('--' + key, required=True)
     parser.add_argument('--pr', required=True, type=int)
+    parser.add_argument('--review-round', type=int, default=1, help='review round across invocations')
+    parser.add_argument('--prev-reviewed-head', help='previous full reviewed SHA, required from round 2')
     parser.add_argument('--fast', action='store_true')
     parser.add_argument('--single-reviewer', action='store_true',
                         help='launch at most one available independent reviewer')
@@ -889,10 +910,189 @@ def review_main():
     parser.add_argument('--watch-loop', nargs=5, metavar=('RUN', 'PID', 'ROUND', 'CAP', 'DEFERRED'))
     args = parser.parse_args()
     try:
+        if args.review_round < 1:
+            raise Blocked('--review-round must be positive')
+        if args.review_round >= 2 and (not SHA.fullmatch(args.prev_reviewed_head or '')
+                                       or args.prev_reviewed_head == args.head):
+            raise Blocked('follow-up requires --prev-reviewed-head with a distinct full SHA')
         print(json.dumps(execute(args)))
     except SlotWaitExpired as exc:
         print(json.dumps(dict(getattr(exc, 'detail', {}), status='SLOT_WAIT_TIMEOUT', reason=str(exc))))
         raise SystemExit(75)
     except (Blocked, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         print(json.dumps(dict(getattr(exc, 'detail', {}), status='BLOCKED', reason=str(exc))))
+        raise SystemExit(2)
+
+
+def guard_json(value):
+    """Accept an evidence file (normal controller use) or inline JSON."""
+    return decode(value if value.lstrip().startswith(('[', '{')) else Path(value).read_text())
+
+
+def production_path(path):
+    if not isinstance(path, str) or not path or path.startswith('/') or '..' in path.split('/'):
+        raise Blocked('invalid path in PR diff')
+    return not (path.startswith(('test/', 'tests/', 'docs/')) or path.endswith('.md')
+                or '__tests__' in path.split('/')[:-1])
+
+
+def production_diff(stats):
+    files, seen = set(), set()
+    additions = 0
+    for row in pages(stats):
+        path = row.get('filename', row.get('path'))
+        count = row['additions']
+        if type(count) is not int or count < 0 or path in seen:
+            raise Blocked('invalid additions or duplicate path in PR diff')
+        seen.add(path)
+        if production_path(path):
+            files.add(path)
+            additions += count
+        # A rename out of production still removes the old production path.
+        if 'previous_filename' in row and production_path(row['previous_filename']):
+            files.add(row['previous_filename'])
+    return dict(prod_additions=additions, prod_files=sorted(files))
+
+
+def guard_block(args, code, reason, *, round_number='unknown', files=(), growth='unknown'):
+    # The helper has no CI credentials or PR context beyond the supplied state.
+    card = '\n'.join((
+        f"PR: {args.state.name.removesuffix('.loop.json')}",
+        f"Head: {args.head or 'unknown'}",
+        f'Round: {round_number}',
+        f"Reason: {code} — {' '.join(reason.split())}",
+        'Findings: attach verified review links',
+        f'Evidence: {args.state}',
+        f'Files: {json.dumps(sorted(files))}',
+        f'Growth: {growth}',
+        'CI: verify current hold or release',
+        'Decision: fix one round, arbitrate or park?',
+    ))
+    return dict(status='BLOCKED', block_reason_code=code, reason=reason, escalation_card=card)
+
+
+def guard_check(args, state):
+    if (args.prior_reviews < 0 or args.max_total_rounds < 1
+            or min(args.max_file_rounds, args.max_prod_growth_pct, args.max_prod_growth_lines) < 0):
+        raise Blocked('invalid round or growth limit')
+    reason_text = (args.override_cap or '').strip()
+    if args.override_cap is not None and not reason_text:
+        raise Blocked('empty override reason')
+    current = production_diff(guard_json(args.pr_diff_stats))
+    baseline = state.setdefault('round1_snapshot', current)
+    initial = baseline['prod_additions']
+    if (type(initial) is not int or initial < 0 or not isinstance(baseline['prod_files'], list)
+            or not all(production_path(path) for path in baseline['prod_files'])):
+        raise Blocked('invalid Round 1 snapshot')
+    growth = current['prod_additions'] - initial
+    drift = set(current['prod_files']).difference(baseline['prod_files'], args.allow_path)
+    # Exclude the current head on a retry. Do not charge for re-reading a receipt.
+    reused = args.head in state['reviewed_heads']
+    prior = max(args.prior_reviews, state['rounds'] - int(reused))
+    state['rounds'] = prior + int(reused)
+    churn = [path for path, heads in state['file_rounds'].items()
+             if len(heads) > args.max_file_rounds]
+    if prior >= args.max_total_rounds:
+        code, reason = 'TOTAL_ROUND_CAP', f'{prior} prior rounds, limit {args.max_total_rounds}'
+    elif churn:
+        code, reason = 'FILE_CHURN_CAP', f'findings on more than {args.max_file_rounds} heads'
+    elif growth > args.max_prod_growth_lines and growth * 100 > initial * args.max_prod_growth_pct:
+        code, reason = 'DIFF_GROWTH_CAP', f'production additions grew from {initial} to {initial + growth}'
+    elif drift:
+        code, reason = 'SCOPE_DRIFT_CAP', 'new production paths outside Round 1'
+    else:
+        return dict(status='OK', review_round=prior + 1)
+
+    # Retrying a check cannot spend the same instruction on another round or head.
+    overrides = state['overrides']
+    for grant in overrides:
+        if (args.head and grant['head'] == args.head and grant['round'] == prior + 1
+                and (reused or grant['reason'] == reason_text)):
+            return dict(status='OK', review_round=prior + 1, override=grant)
+    if reason_text and not any(item['reason'] == reason_text for item in overrides):
+        grant = dict(round=prior + 1, head=args.head, reason=reason_text, block_reason_code=code)
+        overrides.append(grant)
+        return dict(status='OK', review_round=prior + 1, override=grant)
+    return guard_block(args, code, reason, round_number=prior + 1,
+                       files=churn or drift, growth=f'{initial} to {initial + growth} production additions')
+
+
+def guard_record(args, state):
+    review = guard_json(args.review_json)
+    if review['head'] != args.head or not isinstance(review['findings'], list):
+        raise Blocked('missing findings or mismatched review head')
+    paths = set()
+    for finding in review['findings']:
+        priority, path = finding['priority'], finding['path']
+        if type(priority) is not int or not 0 <= priority <= 3 or not isinstance(path, str) or not path:
+            raise Blocked('invalid finding priority or path')
+        if priority <= 2:
+            paths.add(path)
+    if review['status'] != ('FINDINGS' if paths else 'REVIEW_CLEAR'):
+        raise Blocked('contradictory review verdict')
+    if args.head not in state['reviewed_heads']:
+        state['reviewed_heads'].append(args.head)
+        state['rounds'] += 1
+    for path in paths:
+        heads = state['file_rounds'].setdefault(path, [])
+        if args.head not in heads:
+            heads.append(args.head)
+    return dict(status='OK', rounds=state['rounds'], reviewed_heads=state['reviewed_heads'],
+                file_rounds={path: len(heads) for path, heads in state['file_rounds'].items()})
+
+
+def loop_guard(args):
+    if args.head is not None and not SHA.fullmatch(args.head):
+        raise Blocked('invalid head')
+    path = args.state
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix('.lock').open('a+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            state = decode(path.read_text())
+            heads = state['reviewed_heads']
+            if (not isinstance(heads, list) or len(heads) != len(set(heads))
+                    or not all(SHA.fullmatch(head) for head in heads)
+                    or type(state['rounds']) is not int or state['rounds'] < len(heads)
+                    or not isinstance(state['file_rounds'], dict) or not isinstance(state['overrides'], list)):
+                raise Blocked('invalid loop state')
+            for seen in state['file_rounds'].values():
+                if not isinstance(seen, list) or len(seen) != len(set(seen)) or not set(seen) <= set(heads):
+                    raise Blocked('invalid file round history')
+        else:
+            state = dict(rounds=0, reviewed_heads=[], file_rounds={}, overrides=[])
+        result = guard_check(args, state) if args.command == 'check' else guard_record(args, state)
+        # Commit even a blocked first check so the original diff remains the baseline.
+        with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as out:
+            json.dump(state, out, indent=2, sort_keys=True)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(out.name, path)
+        return result
+
+
+def loop_guard_main():
+    parser = argparse.ArgumentParser(description='Check and record durable per-PR review limits')
+    commands = parser.add_subparsers(dest='command', required=True)
+    check = commands.add_parser('check')
+    record = commands.add_parser('record')
+    for command in (check, record):
+        command.add_argument('--state', required=True, type=Path)
+        command.add_argument('--head', required=command is record)
+    check.add_argument('--pr-diff-stats', required=True)
+    check.add_argument('--prior-reviews', required=True, type=int)
+    check.add_argument('--max-total-rounds', type=int, default=3)
+    check.add_argument('--max-file-rounds', type=int, default=2)
+    check.add_argument('--max-prod-growth-pct', type=int, default=40)
+    check.add_argument('--max-prod-growth-lines', type=int, default=200)
+    check.add_argument('--allow-path', action='append', default=[])
+    check.add_argument('--override-cap')
+    record.add_argument('--review-json', required=True)
+    args = parser.parse_args()
+    try:
+        result = loop_guard(args)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+        result = guard_block(args, 'INVALID_LOOP_EVIDENCE', str(exc))
+    print(json.dumps(result))
+    if result['status'] == 'BLOCKED':
         raise SystemExit(2)

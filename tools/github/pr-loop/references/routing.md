@@ -197,7 +197,7 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
   --route "$SCRATCH/route.json" \
   --skill "$REVIEW_SKILL" --model "$MODEL" --effort "$EFFORT" \
   --watch-loop "$WATCH_RUN" "$$" "$N" "$MAX_ROUNDS" "$DEFER_CI" \
-  --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${REVIEWER_ARGS[@]}" \
+  "${ROUND_ARGS[@]}" --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${REVIEWER_ARGS[@]}" \
   > "$SCRATCH/round-$N.json"
 ```
 
@@ -207,6 +207,10 @@ invocation includes `--no-fast`. `REVIEWER_ARGS` supplies the other engine’s
 `--also-model` and `--also-effort` and, for Codex with Fast mode, `--also-fast`.
 These settings never require a pair. Only an explicit `--also-review-with`
 does so. The loop passes `--single-reviewer` on subsequent rounds.
+`ROUND_ARGS` supplies `--review-round` across invocations and, from Round 2,
+`--prev-reviewed-head` for the incremental review prompt. The helper checks
+the previous SHA's format and that it differs from the current head. The
+controller verifies its provenance in step 1.
 Use a new report directory outside the consuming repository. Check exit status
 and parse JSON: FINDINGS or REVIEW_CLEAR is review evidence, **never CLEAN**.
 A nonzero status, invalid JSON or missing result blocks. Keep reports private;

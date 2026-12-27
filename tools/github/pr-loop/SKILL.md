@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.18.1
+version: 0.19.0
 description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes. A different engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -11,7 +11,7 @@ description: Drive an independent review/fix loop on one PR to CLEAN, BLOCKED, o
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--single-reviewer | --also-review-with codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--allow-path PATH] [--override-cap "reason"] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude|antigravity] [--reviewer-engine codex|claude|antigravity] [--single-reviewer | --also-review-with codex|claude|antigravity] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
@@ -46,10 +46,15 @@ The parent's decision for this review and head controls the next action. Yield
 to it on caps, disagreements and gate failures. Do not request a human rerun.
 
 Only this mode can resume a ledger hit with a documented corrective action.
-Re-enter with the same journal on every resume. The parent counts distinct
-reviewed heads across resumes. Every P0 or P1 requires a fix and a fresh
-independent review, even after a cap. From Round 2 onward, if no P0/P1
-remains, the parent immediately arbitrates any P2/P3 findings.
+Re-enter with the same journal on every resume. For a pending step 3
+decision, reverify the saved checkpoint as described in review and CI
+above before continuing that step. A changed head requires a new guard
+check. The parent counts distinct reviewed heads across resumes.
+At the cap, any findings trigger `ESCALATE_HUMAN`, including P0/P1.
+Below the cap the parent arbitrates P2/P3-only reports from Round 2. A held track needs a recorded
+`human_override` to fix again. Never push fixes without the parent's
+explicit `FIX` for those findings. After CI release require the parent's
+`repair` and fresh `FIX` first. These child restrictions are prompt-level.
 
 For a parent decision of `ACCEPTED_WITH_FOLLOWUPS`, run step 3a only after
 the parent explicitly adjudicates each nonblocking finding and authorizes
@@ -110,6 +115,14 @@ JSON object when it does: those logins replace the block, and the final report s
   (`review_gate.skill_path: null`) — rounds ran with the generic reviewer
   only."* Do not substitute a guessed skill.
 
+- **`review_loop`** — optional per-PR limits (CONVENTIONS.md §2). For each
+  configured non-null integer, append the matching flag and value to
+  `GUARD_ARGS` during preflight. Defaults are `max_total_rounds` 3,
+  `max_file_rounds` 2, `max_prod_growth_pct` 40 and `max_prod_growth_lines` 200.
+  Use hyphens in flags, e.g. `--max-total-rounds 3`. Reject invalid values.
+  Append each explicit `--allow-path` and its exact path separately. A human
+  may supply `--override-cap` with a fresh, nonempty reason for one additional
+  reviewed head. Put that pair in `OVERRIDE_ARGS` only for that check.
 - **`review_model.slug`, `review_model.followup_slug`, `review_model.effort`,
   `review_model.escalated_slug`, `review_model.escalate_above_lines`,
   `review_model.escalate_above_files`, `review_model.escalate_paths`, and
@@ -309,6 +322,9 @@ STATE_DIR="${KSTACK_STATE:-$HOME/.kstack}/pr-loop"
 mkdir -p "$STATE_DIR"
 LEDGER="$STATE_DIR/$OWNER-$REPO-$PR"
 touch "$LEDGER"
+LOOP_STATE="$STATE_DIR/$OWNER-$REPO-$PR.loop.json"
+GUARD_ARGS=()     # add configured limits and explicit --allow-path values here
+OVERRIDE_ARGS=()  # only the human-authorized --override-cap and reason, if any
 
 # Shared invocation flags and engine defaults. Explicit model/effort flags pin
 # their slots for the primary reviewer only.
@@ -517,8 +533,8 @@ unavailable local status record never changes a review, CI, or merge decision.
 
 Announce the cap before starting. The default is **2 rounds** per invocation.
 Use `--max-rounds N` to override it, for example `--max-rounds 3` for a high-risk
-engine change. Each invocation gets its own budget. The ledger in step 5
-persists across invocations.
+engine change. Announce the durable per-PR limits separately. Increasing the
+invocation budget never raises those limits.
 
 **1. Skip-check (and round bound).** Enforce `MAX_ROUNDS` at the start of the
 loop, before any paid review. Assign `HEAD` from the current remote head and
@@ -545,12 +561,63 @@ controller's own label: a default standalone loop sets `DEFER_CI=false` and
 continues with the ordinary CI gate; an explicit `--defer-ci` or `--orchestrated`
 run stops as `BLOCKED`, quoting the `reason`.
 
-Read all submitted reviews with --paginate --slurp. For Codex model selection,
-PRIOR_REVIEW_COUNT counts only submitted reviews by the resolved reviewer with
-that engine's exact marker and matching commit_id; never comments or another
-account's text. `bin/run-review` performs the exact-head skip-check and returns
-verified evidence without another paid review if one exists. No CLI prose or
-bare marker can satisfy the gate.
+**Check the durable limits before step 2.** Use all pages of reviews and
+changed files. Count distinct other submitted heads for the resolved reviewer
+across engines. A pair counts once. The previous SHA comes from that same
+history, including on the first iteration after a restart. Verify the file
+count against the pinned PR metadata to detect truncated API results.
+
+```bash
+LOOP_BIN="$STACK_ROOT/tools/github/pr-loop/bin"
+GH_TOKEN="$MAINTAINER_TOKEN" gh api --paginate --slurp \
+  "repos/$OWNER_REPO/pulls/$PR/reviews" > "$SCRATCH/prior-reviews.json" || exit 2
+HISTORY=$(python3 "$LOOP_BIN/prior-review-count" --before-head "$HEAD" \
+  --reviews "$SCRATCH/prior-reviews.json" --reviewer "$REVIEWER") || exit 2
+read -r PRIOR_REVIEWS PREV_REVIEWED_HEAD <<< "$HISTORY"
+GH_TOKEN="$MAINTAINER_TOKEN" gh api --paginate --slurp \
+  "repos/$OWNER_REPO/pulls/$PR/files" > "$SCRATCH/files.json" || exit 2
+python3 - "$SCRATCH/pr.json" "$SCRATCH/files.json" "$HEAD" <<'CHECK_FILES' || exit 2
+import json, sys
+pr, pages = (json.load(open(name)) for name in sys.argv[1:3])
+if pr['head']['sha'] != sys.argv[3] or sum(map(len, pages)) != pr['changed_files']:
+    sys.exit('BLOCKED: PR head or file count changed')
+CHECK_FILES
+GUARD_RESULT=$("$LOOP_BIN/loop-guard" check --state "$LOOP_STATE" --head "$HEAD" \
+  --pr-diff-stats "$SCRATCH/files.json" --prior-reviews "$PRIOR_REVIEWS" \
+  "${GUARD_ARGS[@]}" "${OVERRIDE_ARGS[@]}") || { printf '%s\n' "$GUARD_RESULT"; exit 2; }
+OVERRIDE_ARGS=()
+REVIEW_ROUND=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["review_round"])' \
+  <<< "$GUARD_RESULT") || exit 2
+if [ "$REVIEW_ROUND" -ne "$((PRIOR_REVIEWS + 1))" ]; then
+  echo 'BLOCKED: reconcile review history with durable state' >&2
+  exit 2
+fi
+ROUND_ARGS=(--review-round "$REVIEW_ROUND")
+if [ "$REVIEW_ROUND" -ge 2 ]; then
+  ROUND_ARGS+=(--prev-reviewed-head "$PREV_REVIEWED_HEAD")
+fi
+```
+
+`bin/loop-guard` enforces these limits in code when called. Calling it with
+complete evidence and honoring its result are **prompt-level**. Its first
+check saves production additions and paths. It accepts PR files pages or an
+array of `path` and integer `additions` from the merge-base numstat diff
+(use zero for binary files). It excludes `tests/**`, `test/**`,
+`**/__tests__/**`, `docs/**` and `*.md` from growth and scope.
+
+- `TOTAL_ROUND_CAP` blocks at the total prior round limit, including P0/P1.
+- `FILE_CHURN_CAP` blocks when any path has P0–P2 findings on more than the
+  configured number of distinct heads, even if titles change.
+- `DIFF_GROWTH_CAP` requires growth strictly above **both** limits relative to
+  Round 1. From zero additions only the absolute threshold limits growth.
+- `SCOPE_DRIFT_CAP` blocks new production paths outside the snapshot unless
+  explicitly allowed. An exception never changes the snapshot.
+
+On exit 2 stop before launching a reviewer. Report `BLOCKED`, the reason
+code and the [10-line Escalation Card](../../linear/orchestrate/references/review.md#escalation-card).
+Fill in the links, evidence and CI state the helper cannot observe. A recorded
+override applies to that one round only. It never bypasses the ledger,
+journal, CI, or frontend requirements.
 
 **2. Review.** For Claude or Antigravity, bind the exact pair that `bin/run-review`
 receives:
@@ -575,9 +642,7 @@ submitted the first review. Preserve the primary's overrides separately.
 
 ```bash
 # Count only submitted reviews with this account's Codex marker bound to the
-# review's commit_id. Fetch every page before selecting the first-review model.
-GH_TOKEN="$MAINTAINER_TOKEN" gh api --paginate --slurp \
-  "repos/$OWNER_REPO/pulls/$PR/reviews" > "$SCRATCH/prior-reviews.json"
+# review's commit_id. Reuse the complete history fetched in step 1.
 PRIOR_REVIEW_COUNT=$(python3 "$STACK_ROOT/tools/github/pr-loop/bin/prior-review-count" \
   --reviews "$SCRATCH/prior-reviews.json" --reviewer "$REVIEWER" --engine codex) || exit 2
 SIZE=$(GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json additions,deletions \
@@ -624,12 +689,12 @@ GitHub history across invocation restarts.
 
 ```bash
 REVIEWER_ARGS=()
-if [ "$N" -gt 1 ] || [ "$SINGLE_REVIEWER" = true ]; then
+if [ "$REVIEW_ROUND" -gt 1 ] || [ "$SINGLE_REVIEWER" = true ]; then
   REVIEWER_ARGS+=(--single-reviewer)
 elif [ -n "$ALSO_REVIEW_WITH" ]; then
   REVIEWER_ARGS+=(--also-review-with "$ALSO_REVIEW_WITH")
 fi
-if [ "$N" -eq 1 ] || [ "$REVIEWER_PINNED" != true ]; then
+if [ "$REVIEW_ROUND" -eq 1 ] || [ "$REVIEWER_PINNED" != true ]; then
   case "$OTHER_ENGINE" in
     antigravity) REVIEWER_ARGS+=(--also-model "$ANTIGRAVITY_BASE_MODEL" --also-effort "$ANTIGRAVITY_BASE_EFFORT") ;;
     claude) REVIEWER_ARGS+=(--also-model "$CLAUDE_BASE_MODEL" --also-effort "$CLAUDE_BASE_EFFORT") ;;
@@ -643,6 +708,9 @@ fi
 ```
 
 Run `bin/run-review` once per round as shown in the routing reference.
+Pass `ROUND_ARGS` from step 1. On Round 2+ the runner adds a prompt-level
+scope fence to verify fixes and audit only the incremental diff for regressions.
+It checks for reusable exact-head evidence before any paid review.
 Inspect its JSON and exit status. Pass an explicit `--slot-wait` through
 when supplied. For `SLOT_WAIT_TIMEOUT`/75 report the queue expiry and any
 completed primary review, then stop.
@@ -660,14 +728,30 @@ threads and links. One verified review suffices by default. A missing
 explicitly required review or malformed evidence blocks. Report the actual
 reviewing engines and any skipped CLI with its reason.
 If `completed_review` is present after failure, report that ID. Retry with
-the same options to reuse verified work at the same head. Apply
-the durable ledger below before responding. In orchestrated mode pause here
-for the parent checkpoint above. Otherwise classify:
+the same options to reuse verified work at the same head.
 
-- any `P0`/`P1`/`P2` → there is work to do, continue to step 4.
-- only `P3`, or `No findings.` → run the frontend evidence gate and CI gate
-  (step 3a); exit `CLEAN` only if both applicable gates pass. **P3 is not worth
-  another paid round**; leave those threads open for the human.
+After reading a successful review, record its combined findings once,
+including on same-head reuse. Stop on failure. This counts distinct heads
+per path independently of whether anyone has answered the finding.
+
+```bash
+"$LOOP_BIN/loop-guard" record --state "$LOOP_STATE" --head "$HEAD" \
+  --review-json "$SCRATCH/round-$N.json" || exit 2
+```
+
+Check the exact-title ledger in step 5 before any response. In orchestrated
+mode pause here for the parent checkpoint, including on a ledger hit.
+Otherwise apply these standalone decisions in order (**prompt-level**).
+
+- On a ledger hit stop immediately with both positions. Include the
+  arbitration code and card below if applicable.
+- From Round 2 onward, a nonempty report containing only `P2`/`P3`
+  (including only `P3`) means `BLOCKED` with `P2_ROUND2_ARBITRATE` and the
+  [Escalation Card](../../linear/orchestrate/references/review.md#escalation-card).
+  Do not fix, release CI or start a third review for these findings.
+- Remaining `P0`/`P1` or Round 1 `P2` findings go to step 4.
+- For `No findings.` or Round 1 `P3` alone, run the frontend and CI gates
+  (step 3a). Leave P3 threads for the human. No extra review for P3.
 
 **Frontend evidence gate — before any `CLEAN` (prompt-level).** For UI changes,
 follow the [frontend review evidence contract](../../../docs/frontend-review-evidence.md).
@@ -762,15 +846,11 @@ review-comments gates acquire the `local-tests` permit.
 If `<gates.lint>` or `<gates.test>` fails after your fixes, you get **one**
 repair attempt. Still failing → push nothing further, exit `BLOCKED`.
 
-**5. Loop guard — against the ledger, not against memory.** The comparison is
-"have I *already answered* this finding", and the answer has to outlive the
-process. `$SCRATCH` does not: it is per-invocation temporary storage, so a later
-invocation cannot rely on its captures. A guard
-that compares only to the previous in-session round cannot see a `P0` that the reviewer
-has now raised four times across two invocations, and reads it as a first
-sighting.
+**5. Durable answered-findings ledger.** Keep the record of answered
+findings across invocations. A review in `LOOP_STATE` alone says nothing
+about whether the implementer replied.
 
-So the ledger is the guard. Key each `P0`–`P2` finding on **`path` *and*
+Key each `P0`–`P2` finding on **`path` *and*
 normalized title**, never the title alone, and check it **in step 3, before
 responding**:
 
@@ -833,9 +913,9 @@ For `--orchestrated`, apply the parent-controlled checkpoints above.
 
 | Verdict | Condition | What you do |
 |---|---|---|
-| `CLEAN` | round produced no `P0`–`P2` findings, required frontend evidence was checked at the reviewed revision, and step 3a CI passed at that head (or `ci.checks: none`) | stop; merge only if `--merge` (below) |
-| `BLOCKED` | repeat finding, failing gate, missing/stale/unverified required frontend evidence, red or timed-out CI at a finding-free head, or a design-pushback finding you should not decide alone | stop, summarize the disagreement, ask nothing — the human reads it later |
-| `ROUNDS_EXHAUSTED` | hit `--max-rounds` | stop; list the still-open findings |
+| `CLEAN` | no findings (Round 1 also permits P3 alone), required frontend evidence was checked at the reviewed revision, and step 3a CI passed at that head (or `ci.checks: none`) | stop; merge only if `--merge` (below) |
+| `BLOCKED` | guard cap, `P2_ROUND2_ARBITRATE`, repeat finding, failing gate, missing/stale/unverified required frontend evidence, red or timed-out CI at a finding-free head, or a design-pushback finding you should not decide alone | stop, summarize the disagreement, ask nothing — the human reads it later |
+| `ROUNDS_EXHAUSTED` | hit the invocation limit `--max-rounds` | stop; list the still-open findings |
 
 On `ROUNDS_EXHAUSTED` include this table for the last reviewed head. Cite
 its SHA, report any unreviewed push separately and show zero only when
@@ -883,7 +963,7 @@ A standalone rerun continues from the current head. Step 1 checks the cap
 before incrementing `N`, so the previous round has already answered its
 findings, recorded replies in the ledger and pushed any warranted fix.
 The usual exhausted state is **a new head that has never been reviewed**.
-Rerunning buys a fresh review of that head.
+A rerun checks the per-PR limits before reviewing that head.
 
 - **The head-SHA marker (step 1) skips the reviewer call only when the head has not
   moved *and* preflight passes.** That second condition rules out most of the
@@ -903,16 +983,10 @@ Rerunning buys a fresh review of that head.
   checks are green and required frontend evidence is verified; step 3a can then
   report `CLEAN` without paying for another independent review. A frontend-evidence
   `BLOCKED` can likewise reuse the same-head review after the evidence gap is closed.
-- **The ledger (step 5) is what stays bounded.** `N` resets to `0` on every
-  invocation and `ROUNDS_EXHAUSTED` is not sticky, so nothing in the round
-  counter stops `/pr-loop 123 --max-rounds 1` from being run five times in a
-  row. The ledger does: a finding already answered trips `BLOCKED` on sighting,
-  whichever invocation sees it.
-
-`--max-rounds N` is therefore always "N more rounds", and each rerun after
-exhaustion should be assumed to cost one independent review. There is no
-total-across-invocations budget, by design — the human deciding to run it again
-*is* the budget.
+- Only `N` resets. Keep `LOOP_STATE` and `LEDGER` across all invocations.
+  Repeating `--max-rounds 1` cannot reset the total round count, file
+  histories, production baseline or prior responses. Never delete guard
+  state to resume a blocked PR.
 
 ## Merging — only with `--merge`
 
@@ -950,11 +1024,9 @@ outward step. Treat them as hard rules anyway.
 1. **The reviewer never edits code; the implementer never reviews its own work.**
    Keep the two roles in their own skills and their own processes.
 2. **One paid reviewer round per account + engine + head, checked against submitted evidence.**
-3. **Bounded rounds and a repeat-finding guard** — an unbounded loop between two
-   models is the failure mode this skill exists to prevent. The round cap bounds
-   one invocation; the **durable ledger** bounds the sequence of invocations,
-   because `N` resets and `ROUNDS_EXHAUSTED` does not persist. A repeat guard
-   living only in `$SCRATCH` would be lost before the rerun that needs it.
+3. **Bounded rounds and repeat detection.** Check the per-invocation
+   limit, then run `bin/loop-guard` for durable per-PR limits. Check the
+   separate answered-findings ledger before responding.
 4. **Global `gh` identity is never switched.** Every GitHub API call receives
    the intended role's verified token through `GH_TOKEN`.
 5. **No merge without `--merge` and green checks.** A reviewer posting

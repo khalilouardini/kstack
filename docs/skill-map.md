@@ -242,13 +242,15 @@ flowchart LR
 
 The implementation session keeps fixes; the opposite engine reviews under a
 separate verified account. `/pr-loop` resolves the route from authorship
-evidence, checks for repeat findings and announces a default cap of two
-rounds. Override with `--max-rounds N`. The default is Claude implementation
-and Codex review. The reverse route uses Claude to review Codex changes.
+evidence and checks for repeat findings. Defaults are two rounds per
+invocation (`--max-rounds N`) and three reviewed heads per PR (`review_loop`).
+From Round 2 standalone P2/P3-only reports stop for arbitration.
+The default is Claude implementation and Codex review. The reverse route uses Claude to review Codex changes.
 
 In an authorized batch, the parent arbitrates outstanding P2/P3 findings
 immediately after round two. It records valid non-blocking P2s as Linear
-follow-ups. P0/P1 require fixes and fresh independent review.
+follow-ups. Any findings at the journal cap require a human decision,
+including P0/P1.
 
 `CLEAN` requires applicable frontend demo/screenshot evidence and configured CI
 checks at the reviewed head as well as the

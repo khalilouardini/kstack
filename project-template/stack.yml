@@ -65,6 +65,13 @@ review_gate:
   skill_path: null               # e.g. .claude/skills/review-engine/SKILL.md
   scope: null                    # glob of diff paths that trigger it, e.g. "src/engine/**"
 
+# Optional per-PR limits across invocations. See CONVENTIONS.md §2.
+review_loop:
+  max_total_rounds: 3
+  max_file_rounds: 2
+  max_prod_growth_pct: 40
+  max_prod_growth_lines: 200
+
 # Which model reviews, and how hard it thinks. Read by pr-loop when it launches
 # the Codex reviewer; ignored by every other skill. This is about the MODEL the
 # review agent runs on, not the account it posts under — that is

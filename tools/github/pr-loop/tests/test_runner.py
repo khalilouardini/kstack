@@ -168,18 +168,40 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(any(c['name'] == 'agy' for c in state['calls']))
 
     def test_default_followup_only_launches_one_even_with_both_installed(self):
+        previous = 'b' * 40
+
         def prior(state):
-            past = review('antigravity', 'review-bot', id=98, commit_id='b' * 40)
+            past = review('antigravity', 'review-bot', id=98, commit_id=previous)
             past['body'] = past['body'].replace(HEAD, past['commit_id'])
             state['history'] = [past]
         for missing in (False, True):
             if missing:
                 (self.fake / 'codex').unlink()
             result, report, state = self.invoke('Claude', modify=prior,
-                extra=['--report-dir', str(self.root / str(missing))])
+                extra=['--report-dir', str(self.root / str(missing)),
+                       '--review-round', '2', '--prev-reviewed-head', previous])
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertEqual(report['engine'], 'antigravity' if missing else 'codex')
-            self.assertEqual(len([c for c in state['calls'] if c['review_scratch']]), 1)
+            launches = [c for c in state['calls'] if c['review_scratch']]
+            self.assertEqual(len(launches), 1)
+            prompt = launches[0]['args'][-1]
+            self.assertIn('Round 2', prompt)
+            self.assertIn('Verify prior fixes', prompt)
+            self.assertIn(f'audit only the incremental fix diff {previous}..{HEAD} for regressions', prompt)
+            self.assertIn('Do not run fresh adversarial fuzzing on untouched lines', prompt)
+
+    def test_invalid_followup_scope_blocks_before_commands(self):
+        for args, flag in (
+            (['--review-round', '0'], '--review-round'),
+            (['--review-round', '2'], '--prev-reviewed-head'),
+            (['--review-round', '3', '--prev-reviewed-head', 'short'], '--prev-reviewed-head'),
+            (['--review-round', '2', '--prev-reviewed-head', HEAD], '--prev-reviewed-head'),
+        ):
+            with self.subTest(args=args):
+                result, report, state = self.invoke(extra=args)
+                self.assert_blocked(result, report)
+                self.assertIn(flag, report['reason'])
+                self.assertEqual(state['calls'], [])
 
     def test_auto_discovery_never_hides_a_failed_launch_or_changed_proof(self):
         for mode in ('nonzero', 'primary-dismissed', 'moved-during-extra', 'wrong-report-id'):
@@ -201,6 +223,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([(f['path'], f['priority']) for f in report['findings']], [('a.py', 1), ('b.py', 2)])
         launches = [c for c in state['calls'] if c['review_scratch']]
         self.assertEqual([c['name'] for c in launches], ['codex', 'agy'])
+        for launch in launches:
+            self.assertNotIn('Follow-up scope fence', launch['args'][-1])
         self.assertEqual(len({c['review_scratch'] for c in launches}), 2)
         self.assertTrue(all(c['has_expected_token'] and not c['host_markers'] for c in launches))
         self.assertIn('service_tier="fast"', launches[0]['args'])

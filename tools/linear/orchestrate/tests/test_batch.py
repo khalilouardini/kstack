@@ -68,19 +68,98 @@ class Batch(unittest.TestCase):
                 journal(self.path, bad)
             self.assertFalse(self.path.exists())
 
-    def test_mixed_severity_at_round_twenty_never_accepts_p1_or_p0(self):
+    def override(self, rid, decision):
+        return self.send('human_override', pr=1, head=f'{rid:040x}', review_id=rid,
+                         evidence='2026-12-27 maintainer instruction', decision=decision)['tracks']['APP-1']
+
+    def test_round_three_escalates_even_p0_and_p1(self):
+        journal(self.path, start(1, 2))
+        for n, priority in ((1, 0), (2, 1)):
+            self.plan(n)
+            for rid in (1, 2):
+                self.assertEqual(self.review(rid, priority, n=n)['action'], 'FIX_AND_REREVIEW')
+            row = self.review(3, 2, priority, 3, n=n)
+            self.assertEqual((row['action'], row['rounds'], row['max_rounds']), ('ESCALATE_HUMAN', 3, 3))
+            with self.assertRaisesRegex(ValueError, 'further review'):
+                self.gate('release', 3, n, dispositions=[dict(result='backlog', evidence='issue')] * 3)
+
+    def test_custom_cap_is_positive_and_applies_to_every_finding_but_not_clear_heads(self):
+        for invalid in (0, -1, True, 1.5, '1', None):
+            with self.assertRaisesRegex(ValueError, 'max_rounds'):
+                journal(self.path, dict(start(1, 2), max_rounds=invalid))
+        journal(self.path, dict(start(1, 2, 3), max_rounds=1))
+        for n in (1, 2, 3):
+            self.plan(n)
+        self.assertEqual(self.review(1, 2)['action'], 'ESCALATE_HUMAN')
+        self.assertEqual(self.review(1, 3, n=2)['action'], 'ESCALATE_HUMAN')
+        self.assertEqual(self.review(1, n=3)['action'], 'CHECK_ORDER')
+
+    def test_no_new_head_or_plan_while_arbitrating_or_escalated(self):
+        journal(self.path, start(1, 2))
+        for n, action in ((1, 'ARBITRATE'), (2, 'ESCALATE_HUMAN')):
+            self.plan(n)
+            self.review(1, 1, n=n)
+            self.review(2, 1 if n == 2 else 2, n=n)
+            if n == 2:
+                self.review(3, 1, n=n)
+            saved = self.path.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'human_override'):
+                self.review(4, n=n)
+            with self.assertRaisesRegex(ValueError, 'human_override'):
+                self.send('plan', n, digest='c' * 64, evidence='revised')
+            self.assertEqual(saved, self.path.read_bytes())
+            self.assertEqual(journal(self.path)['tracks'][f'APP-{n}']['action'], action)
+
+    def test_contested_p1_requires_human_arbitration_and_all_dispositions(self):
+        journal(self.path, dict(start(1, 2), max_rounds=1))
+        self.plan()
+        self.review(1, 1, 2)
+        self.assertEqual(self.override(1, 'arbitrate')['action'], 'ARBITRATE')
+        with self.assertRaisesRegex(ValueError, 'human_override'):
+            self.review(2)
+        p1 = dict(result='disproved', evidence='synthetic input outside verified contract')
+        with self.assertRaisesRegex(ValueError, 'every finding'):
+            self.gate('release', 1, dispositions=[p1])
+        with self.assertRaisesRegex(ValueError, 'evidence'):
+            self.gate('release', 1, dispositions=[dict(p1, evidence=''), p1])
+        state = self.gate('release', 1, dispositions=[p1, dict(result='backlog', evidence='APP-20')])
+        self.assertEqual(state['tracks']['APP-1']['action'], 'VERIFY_CI')
+
+    def test_human_fix_extends_only_this_track_by_one_round(self):
         journal(self.path, start(1, 2))
         self.plan()
-        for rid in range(1, 20):
+        for rid in (1, 2, 3):
             self.review(rid, 1)
-        for rid, sev in [(20, 1), (21, 0)]:
-            row = self.review(rid, 2, sev, 3)
-            self.assertEqual(row['action'], 'FIX_AND_REREVIEW')
-            with self.assertRaisesRegex(ValueError, 'further review'):
-                self.gate('release', rid, dispositions=[dict(result='backlog', evidence='issue')] * 3)
-        self.assertEqual(self.review(22)['rounds'], 22)
-        self.gate('release', 22)
-        self.assertEqual(self.finish(22)['tracks']['APP-1']['action'], 'MERGED')
+        for _ in range(2):  # A retried append does not extend twice.
+            row = self.override(3, 'fix')
+            self.assertEqual((row['action'], row['max_rounds']), ('FIX_AND_REREVIEW', 4))
+        self.assertEqual(journal(self.path)['tracks']['APP-2']['max_rounds'], 3)
+        self.assertEqual(self.review(3, 1)['rounds'], 3)
+        with self.assertRaisesRegex(ValueError, 'no arbitration'):
+            self.override(3, 'fix')
+        self.send('bind', pr=1, branch='work/1', head=f'{4:040x}')
+        with self.assertRaisesRegex(ValueError, 'authorized fix'):
+            self.review(5)
+        self.assertEqual(self.review(4, 1)['action'], 'ESCALATE_HUMAN')
+        with self.assertRaisesRegex(ValueError, 'human_override'):
+            self.review(5)
+
+    def test_override_binds_current_review_and_park_is_terminal(self):
+        journal(self.path, dict(start(1, 2), max_rounds=1))
+        self.plan()
+        self.review(1, 1)
+        event = dict(event='human_override', **child(1), pr=1, head=f'{1:040x}',
+                     review_id=1, decision='park', evidence='2026-12-27 hold')
+        for change in (dict(pr=2), dict(head=BASE), dict(review_id=2),
+                       dict(decision='skip'), dict(evidence=' ')):
+            with self.assertRaises(ValueError):
+                journal(self.path, {**event, **change})
+        self.assertEqual(journal(self.path, event)['tracks']['APP-1']['action'], 'PARKED')
+        with self.assertRaisesRegex(ValueError, 'parked'):
+            self.override(1, 'fix')
+        with self.assertRaisesRegex(ValueError, 'parked'):
+            self.review(2)
+        self.assertFalse(journal(self.path)['complete'])
 
     def test_pair_counts_once_and_binds_both_ids_across_resumes(self):
         journal(self.path, start(1, 2))
@@ -153,7 +232,8 @@ class Batch(unittest.TestCase):
         self.plan()
         self.review(1, 2, title='Handle null.')
         self.assertEqual(self.review(2, 2, title='Handle  NULL')['action'], 'ARBITRATE')
-        self.assertEqual(self.review(3, 1, title='Handle null')['action'], 'FIX_AND_REREVIEW')
+        self.assertEqual(self.override(2, 'fix')['max_rounds'], 4)
+        self.assertEqual(self.review(3, 1, title='Handle null')['action'], 'ESCALATE_HUMAN')
 
     def test_round_two_arbitrates_p2_after_a_p1_fix(self):
         journal(self.path, start(1, 2))

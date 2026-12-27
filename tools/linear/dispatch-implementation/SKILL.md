@@ -1,6 +1,6 @@
 ---
 name: dispatch-implementation
-version: 0.10.0
+version: 0.11.0
 description: Start one approved Linear issue in an isolated branch and worktree, update its tracker status only after that evidence exists, and route a plan-only executor before implementation. Use when asked to "start this ticket", "tackle ISSUE-123", "dispatch this issue", or "/dispatch-implementation ISSUE-123". Not for choosing the next issue or certifying completion. (kstack)
 ---
 
@@ -204,7 +204,7 @@ and comment link outside the plan. Do not rewrite acceptance or expand scope.
 3. Upstream — path:symbol, verified invariants and limits
 4. Decisions — gate IDs and dated owner evidence or justified absence
 5. Consumers — issue IDs and required outputs or justified terminal case
-6. Files — exact paths and overlap risks
+6. Files — exact paths, overlap risks and a numeric non-test LOC ceiling (added lines)
 7. Contract — exact fields, types, symbols or document outputs
 8. Proof — eval IDs, tests or protocol and pass condition
 9. Negative controls — input and expected rejection or failure
@@ -252,10 +252,15 @@ The implementation session owns code and tests, not tracker truth beyond evidenc
 has actually produced.
 
 - Before `/land` (or requesting review on an existing PR), compare the
-  diff and test evidence to the approved plan. Verify one real producer
-  path, each consumer's exact outputs and the negative controls. For
-  document-only work compare the stated invariants to the sources. Remove
-  OUT work and fix missing requirements in scope, or return to §4 for a
+  diff and test evidence to the approved plan. In the full Round 1 diff
+  from the approved base, check added non-test LOC and every changed file
+  (including tests) against line `6. Files`. If the count exceeds the ceiling
+  or any path is unlisted, trim the diff or return to §4 for fresh approval
+  before proceeding. `loop-guard` uses Round 1 as its baseline, so
+  `DIFF_GROWTH_CAP` and `SCOPE_DRIFT_CAP` detect only later expansion.
+  Verify one real producer path, each consumer's exact outputs and the
+  negative controls. For document-only work compare the stated invariants
+  to the sources. Remove OUT work and fix gaps in scope, or return to §4 for a
   changed plan. Keep the existing independent review and round budget.
 - It opens a PR only as `identities.maintainer`, after the host-local check with
   `bin/resolve-identities` (CONVENTIONS.md §2), through `/land` or with that

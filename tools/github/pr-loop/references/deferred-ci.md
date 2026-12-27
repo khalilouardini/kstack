@@ -155,10 +155,12 @@ uses `check` directly and never launches a reviewer.
 ## Review clear — step 3a
 
 Release only after independent review clearance and applicable frontend
-evidence. Standalone clearance requires no P0–P2 findings. An orchestrated
+evidence. Standalone clearance requires no findings from Round 2 onward.
+Round 1 also permits P3 alone. An orchestrated
 child also needs the parent's head-bound release decision and follows the
 [arbitration rules](../../../linear/orchestrate/references/review.md) for
-individually adjudicated P2/P3 findings.
+individually adjudicated findings, including a contested synthetic P1
+after explicit human arbitration.
 
 ```bash
 GH_TOKEN="$MAINTAINER_TOKEN" python3 "$STACK_ROOT/tools/github/pr-loop/bin/defer-ci" \
