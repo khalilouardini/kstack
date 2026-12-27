@@ -44,6 +44,7 @@ for all composed skills and helpers.
 
 ## Check plans and supervise reviews
 
+- Apply the [pre-code plan audit](references/review.md#pre-code-plan-audit).
 - Before recording a `plan` approval and again before resuming a child to
   implement, independently run the read-only checks in
   [dispatch §§1 and 4](../dispatch-implementation/SKILL.md).

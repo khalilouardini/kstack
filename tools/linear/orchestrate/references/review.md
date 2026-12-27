@@ -1,5 +1,21 @@
 # Review decisions and final CI
 
+## Pre-code plan audit
+
+Before recording `plan`, verify the child's [ten-line `## Plan`](../../dispatch-implementation/SKILL.md#one-plan-in-chat-and-linear).
+Require exact paths, overlap risks and a numeric non-test LOC ceiling on
+line `6. Files`. Check the required fields of the next 1–2 downstream tickets
+against `5. Consumers` and `7. Contract`, or verify that no dependents exist.
+Reject incomplete plans and any deferred-milestone logic. Return rejected
+plans to the child before coding. This audit is prompt-level.
+
+Before accepting Round 1, independently compare added non-test LOC and
+every changed file (including tests) in the full diff from the approved
+base to the reviewed head against line `6. Files`. Hold acceptance if the
+count exceeds the ceiling or any path is unlisted. Require a narrower diff
+or a revised, approved plan. `loop-guard` takes Round 1 as its baseline,
+so `DIFF_GROWTH_CAP` and `SCOPE_DRIFT_CAP` detect only later expansion.
+
 ## Checkpoint in the implementation child
 
 Use the installed [pr-loop](../../../github/pr-loop/SKILL.md) with
@@ -62,11 +78,21 @@ findings. A missing or conflicting submission holds release.
   fix, including P0/P1 or P3 alone, the helper returns `ESCALATE_HUMAN`.
   Keep CI held, send the [Escalation Card](#escalation-card) and stop this
   track until the decision arrives. With no findings, check merge order.
-- Below the cap, P0/P1 require a fix, a regression test and fresh independent
-  review. No empty commit, automatic downgrade or ticket substitution.
-- Round 1 defaults to FIX for a fresh P2. Arbitrate disputed or repeated
-  concerns immediately, recording an early `arbitrate` event with the evidence.
-  Inspect P3-only reports immediately.
+- **Ruthless materiality & stop bias** (prompt-level). Before ordering `FIX`,
+  identify live importers, count affected records in real stored and fixture
+  datasets, and check the ticket's explicit negative controls. Cite the
+  evidence for each finding. Missing evidence does not establish zero impact.
+  If a finding affects zero real records or only an unconsumed module outside
+  explicit acceptance controls, never expand scope or bundle “small” P2s
+  into another round. Arbitrate and defer valid non-blockers to the backlog.
+  If such a finding is labeled P1, stop with `ESCALATE_HUMAN` and send the card.
+  Below the cap this is a parent decision even if the journal still proposes
+  `FIX_AND_REREVIEW`. Withhold `FIX` and CI release pending human direction.
+- Below the cap, confirmed P0/P1 blockers require a fix, a regression test
+  and fresh independent review. No empty commit or automatic downgrade.
+- For Round 1 P2s, order `FIX` only for fresh findings that pass the impact check.
+  Arbitrate disputed or repeated concerns immediately. Record the early
+  `arbitrate` event for P2 without P0/P1. Inspect P3-only reports immediately.
 - **After Round 2**, if no P0/P1 remains, **arbitrate immediately** on any
   remaining P2/P3 and default to **`ACCEPTED_WITH_FOLLOWUPS`**. Apply this
   even if Round 1 had blockers, unless the helper escalates. Do not buy
@@ -108,9 +134,9 @@ CI       <hold or release and run evidence>
 Decision <fix once, arbitrate or park?>
 ```
 
-The parent verifies the dated human instruction (prompt-level). For
-`ARBITRATE` or `ESCALATE_HUMAN` only, record `human_override` against the
-current PR, head and primary review ID with that evidence.
+The parent verifies the dated human instruction (prompt-level). Record
+`human_override` only when the journal action is `ARBITRATE` or `ESCALATE_HUMAN`.
+Bind the evidence to the current PR, head and primary review ID.
 
 - `fix` adds one to this track's cap and permits one new head. Issue a
   scoped `FIX`. Any findings on that head re-escalate. A separate guard
