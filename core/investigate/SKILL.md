@@ -1,6 +1,6 @@
 ---
 name: investigate
-version: 0.5.0
+version: 0.5.1
 description: Debug a failure by finding its root cause before any fix: reproduce, gather evidence, write a hypothesis ledger with confidence, test the most falsifiable hypothesis first, then fix with a regression test that failed before it and passes after. Use when asked to "debug this", "fix this bug", "why is this broken", "investigate this error", or "root cause analysis". Proactively suggest when the user reports a stack trace, a 500, unexpected behavior, or "it was working yesterday". (kstack)
 ---
 
@@ -27,7 +27,7 @@ next bug harder to find.
 
 **Enforcement is prompt-level** — nothing in the harness blocks an edit here; the
 optional scope lock below is the only mechanically enforced part, and only on a
-host with PreToolUse hooks. Allowed before the gate opens, because they gather
+host running the freeze hook. Allowed before the gate opens, because they gather
 evidence rather than dodge it: temporary instrumentation (a log line, assertion,
 debug print) that you remove afterwards, a failing test that reproduces the bug,
 and your own scratch files.
@@ -142,9 +142,10 @@ eventual fix cannot sprawl into unrelated code. Read `core/freeze/SKILL.md` with
 the Read tool and follow it, passing the narrowest directory containing the
 affected files. If it is unreadable, say so and continue without the lock.
 
-**Enforcement:** on Claude Code the lock is **hook-enforced** — a PreToolUse hook
-blocks Edit and Write outside the frozen directory. On a host without PreToolUse
-hooks it is **prompt-level** only; say which applies when you announce the lock.
+The lock is **hook-enforced** on Claude Code and on Antigravity with an active
+freeze registration in `hooks.json` (execution failures fail open). Codex and
+unregistered Antigravity are **prompt-level**. Say which applies when you
+announce the lock.
 Skip the lock, and say why, if the bug spans the repo or the scope is unclear.
 Release it with `/unfreeze` (`core/unfreeze`) when the investigation ends.
 

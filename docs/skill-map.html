@@ -282,12 +282,12 @@ footer code { font-family: "IBM Plex Mono", monospace; color: var(--ink-soft); }
 <p class="empty" id="empty" hidden>Nothing matches. The router's rule: when in doubt, invoke the skill anyway.</p>
 
 <div class="legend">
-  <div><span class="badge hook">hook</span> guard registered by the Claude adapter</div>
+  <div><span class="badge hook">hook</span> Claude Code or registered Antigravity guard</div>
   <div><span class="badge tool">tool-list</span> restriction in the Claude role adapter</div>
   <div><span class="badge prompt">prompt</span> the contract asks; nothing checks</div>
   <div><span class="badge ro">read-only</span> default mode makes no tracker or source changes; local reports may be written</div>
 </div>
-<p class="sub">Kstack's Codex pointers do not register its hooks. The investigation rule itself is prompt-level on both hosts. Read <a href="../hosts/HOSTS.md">host support</a> for discovery and enforcement details.</p>
+<p class="sub">Kstack's Codex pointers do not register its hooks. Antigravity requires active hooks.json registrations and fails open on execution errors. The investigation rule itself is prompt-level on all hosts. Read <a href="../hosts/HOSTS.md">host support</a> for discovery and enforcement details.</p>
 
 <section class="section">
   <h2>The configuration ladder</h2>
@@ -369,7 +369,7 @@ const SKILLS = [
   { n:"/investigate", href:"../core/investigate/SKILL.md", t:"core", p:2, e:"prompt", does:"Root-cause debugging under one rule: no fix before the cause is found. Three failed attempts stops the run. Every fix ships a test that failed before and passes after.", says:["why is this broken?","it worked yesterday","wtf"] },
   { n:"/unit-test-audit", href:"../core/unit-test-audit/SKILL.md", t:"core", p:2, e:"prompt", does:"Finds duplicate cases, assertions that cannot fail, brittle checks, flaky tests and expensive setup. Read-only by default. With --fix, changes only tests and fixtures and requires proof of retained coverage before removal.", says:["audit the unit tests","find test bloat","audit and fix flaky tests"] },
   { n:"/careful", href:"../core/careful/SKILL.md", t:"core", p:2, e:"hook", does:"Pre-checks every shell command. Recursive deletes rooted at / or $HOME and force-pushes to the default branch are denied outright; the rest of the destructive set asks first.", says:["be careful","we're touching prod"] },
-  { n:"/freeze", href:"../core/freeze/SKILL.md", t:"core", p:2, e:"hook", does:"Restricts Edit and Write to one directory. Claude hooks block matching calls outside the boundary, including through symlinks; shell writes remain possible. The Codex pointer provides prompt-level guidance.", says:["only edit this folder","lock the scope"] },
+  { n:"/freeze", href:"../core/freeze/SKILL.md", t:"core", p:2, e:"hook", does:"Restricts Edit and Write to one directory. Active Claude Code and Antigravity hooks block matching calls outside the boundary, including through symlinks; shell writes remain possible. The Codex pointer provides prompt-level guidance.", says:["only edit this folder","lock the scope"] },
   { n:"/unfreeze", href:"../core/unfreeze/SKILL.md", t:"core", p:2, e:"prompt", does:"Clears the boundary without ending the session, and reports what it was.", says:["unfreeze","allow all edits"] },
   { n:"/explain-diff-html", href:"../core/explain-diff-html/SKILL.md", t:"core", p:2, e:null, does:"Builds a self-contained interactive page teaching a change — background, mechanism, diagrams, and a five-question quiz. A bundled validator hard-gates the output.", says:["explain this diff","teach the team what changed"] },
 
@@ -389,7 +389,7 @@ const SKILLS = [
   { n:"/linear-steward", href:"../tools/linear/linear-steward/SKILL.md", t:"linear", p:5, e:null, does:"Structural health of the tracker: unprojected, stale, GitHub-contradicted, duplicated, superseded, ungateable. Mutates nothing unless explicitly applied.", says:["audit the board","these statuses are wrong"] },
   { n:"/linear-release-audit", href:"../tools/linear/linear-release-audit/SKILL.md", t:"linear", p:5, e:"ro", does:"Audits release gates using tracker and GitHub evidence. Read-only by default; explicit --apply can correct statuses and publish a status update after the required safeguards.", says:["is the release ready?","what's blocking the release"] },
   { n:"/summarize-change", href:"../core/summarize-change/SKILL.md", t:"core", p:2, e:"prompt", does:"Intent paragraph, a few main-change and eval bullets, then a PR-details appendix. --tight keeps the same structure, shorter.", says:["summarize this PR","brief me on this change"] },
-  { n:"/update-stack", href:"../core/update-stack/SKILL.md", t:"core", p:5, e:"prompt", does:"Updates the recorded shared checkout from main and reinstalls both hosts; --check audits the existing installation without changes. Dirty canonical checkouts stop the update.", says:["update kstack","reinstall kstack"] },
+  { n:"/update-stack", href:"../core/update-stack/SKILL.md", t:"core", p:5, e:"prompt", does:"Updates the recorded shared checkout from main and refreshes installed hosts. --check audits the existing installation without changes. Dirty canonical checkouts stop the update.", says:["update kstack","reinstall kstack"] },
 ];
 
 const PHASES = [

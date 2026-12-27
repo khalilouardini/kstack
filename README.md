@@ -20,7 +20,8 @@ bin/kstack-sync install --share-instructions
 
 On macOS this installs GitHub main under `~/.kstack/current` and checks for
 updates at login and every five minutes. For an existing manual installation,
-add `--adopt "$(cat ~/.kstack/stack-root)"` to the install command. The optional
+follow the [migration steps](hosts/HOSTS.md#migration-and-maintenance)
+before using `--adopt`. The optional
 `--share-instructions` flag combines and backs up existing personal instructions.
 Edit `~/.kstack/AGENTS.md` once for all three hosts. Review the
 [managed installation guide](hosts/HOSTS.md#managed-installation-on-macos)
@@ -31,7 +32,11 @@ to `<repo>/.agents/stack.yml` and fill in what applies. See
 [`project-template/ONBOARDING.md`](project-template/ONBOARDING.md).
 
 Read [host support](hosts/HOSTS.md) before relying on an enforcement claim.
-Only Claude Code registers skill hooks in this setup. For a minimal setup, configure
+Only Claude Code registers hooks from skill frontmatter. Antigravity needs
+an active [hook registration](hosts/HOSTS.md#hooks). Manual installations can
+opt in with `bin/install --host antigravity --with-hooks`. Managed installations
+already share skills with Antigravity and leave hook settings alone.
+For a minimal setup, configure
 `gates.lint` and `gates.test`; add scope, tracker rules, identities, and
 `ci.checks` as the chosen workflow requires. Run `python3 bin/check-stack`
 in this repository to verify the stack and its documentation.
@@ -115,8 +120,8 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
 | [`/unit-test-audit`](core/unit-test-audit/SKILL.md) | Reports redundant, brittle, flaky or slow unit tests. Use `--fix` to repair tests and fixtures while preserving coverage. | prompt-level |
-| [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code) |
-| [`/freeze`](core/freeze/SKILL.md) · [`/unfreeze`](core/unfreeze/SKILL.md) | Restricts Edit/Write to one directory; shell writes remain possible | **hook** (Claude Code) |
+| [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code, opt-in Antigravity), otherwise prompt-level |
+| [`/freeze`](core/freeze/SKILL.md) · [`/unfreeze`](core/unfreeze/SKILL.md) | Restricts Edit/Write to one directory; shell writes remain possible | **hook** (Claude Code, opt-in Antigravity), otherwise prompt-level |
 | [`/explain-diff-html`](core/explain-diff-html/SKILL.md) | Self-contained interactive page teaching a change, validator-gated | bundled validator |
 | [`/summarize-change`](core/summarize-change/SKILL.md) | Intent paragraph, a few main-change and eval bullets, then a PR-details appendix. `--tight` keeps the same structure, shorter. | prompt-level |
 
@@ -266,7 +271,7 @@ core/               git + filesystem only
 roles/              gate contracts + the spec and triage pipelines
 tools/github/       needs gh
 tools/linear/       needs a Linear workspace
-hosts/HOSTS.md      what differs between Claude Code and Codex
+hosts/HOSTS.md      Claude Code, Codex and Antigravity adapters
 project-template/   stack.yml + onboarding for a consuming repo
 bin/                install, check-stack
 docs/               GitHub-rendered visual guide, interactive map, migration guides

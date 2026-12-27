@@ -1,6 +1,6 @@
 ---
 name: update-stack
-version: 0.2.0
+version: 0.3.0
 description: Check or repair kstack for Claude Code, Codex and Antigravity, or refresh a manual installation. Use when asked to "update kstack", "reinstall kstack", "refresh the shared skills", or "/update-stack [--check]". (kstack)
 ---
 
@@ -28,8 +28,8 @@ without automatic updates.
 Resolve `${KSTACK_STATE:-$HOME/.kstack}/stack-root`. Its recorded absolute path is
 the canonical checkout. An explicit user-supplied root may replace it. Do not
 infer the root from the consuming repo, the current feature branch or this
-skill's physical path. Missing/stale record → inspect installed Claude symlink
-and generated Codex pointer targets; use their single unambiguous checkout only
+skill's physical path. Missing/stale record → inspect installed Claude and Antigravity
+symlinks and generated Codex pointer targets; use their single unambiguous checkout only
 when it is a git root containing `bin/install` and `CONVENTIONS.md`. Conflicting
 or unavailable targets → report the paths and request the intended root.
 
@@ -78,24 +78,35 @@ git -C "<canonical-root>" merge --ff-only "<fetched-default-SHA>"
 ```
 
 Verify HEAD equals the pinned SHA and the checkout remains clean. Run the
-**updated checkout's** Claude installer in dry-run mode without force first:
+**updated checkout's** installation-status helper again. Record the host
+set and the Antigravity hook status before reinstalling. Skip hosts with
+`installed: false` and no issues. If no installation was found, report that
+and stop. A missing Antigravity tree requires no setup.
 
-```bash
-"<canonical-root>/bin/install" --host claude --dry-run
-```
+For Antigravity use the same `ANTIGRAVITY_CONFIG_DIR` throughout (default
+`~/.gemini/config`). Preserve global hook opt-in. Include `--with-hooks`
+only when the bundle was registered. `ABSENT` means symlinks only.
+Inspect any `NEEDS_ATTENTION` entries against the previous checkout and
+[host contract](../../hosts/HOSTS.md#hooks). Refresh verified old registrations
+only. Stop on partial, disabled, custom or unreadable hook configuration.
+Leave workspace `.agents/hooks.json` untouched.
+
+Run every applicable installer command below with `--dry-run` and without
+`--force` first. Bracketed flags are conditional.
 
 Inspect every skipped row and the helper's current symlink `target`. A foreign
 symlink may be refreshed only after verifying that its target is the corresponding
 skill in another checkout of this same Git repository (check that checkout's
 Git common directory or origin and canonical skill path). A matching skill name
 alone is insufficient. Any custom, unreadable or unverified foreign target holds
-the reinstall before either host changes. Preserve real files and directories.
+the reinstall before any host changes. Preserve real files and directories.
 Use `--force` only if every skipped symlink is a verified kstack target; otherwise
 omit it. Then run the installers sequentially, stopping on any failure:
 
 ```bash
 "<canonical-root>/bin/install" --host claude [--force]
 "<canonical-root>/bin/install" --host codex
+"<canonical-root>/bin/install" --host antigravity [--force] [--with-hooks]
 ```
 
 `--force` is only the installer's symlink replacement; it must not become a
@@ -110,14 +121,17 @@ report the exact stage and changes, without silently rolling back.
 
 Run `python3 "<canonical-root>/bin/check-stack"`, then re-run installation-status
 against that same root and the disclosed project scope. Recheck pinned HEAD and
-cleanliness. Success requires zero installer skips/errors, a passing gate, every
-expected Claude link resolving to the canonical skill directory, every Codex
-pointer naming that source with matching name/version/description, and the root
-record matching. Missing/orphaned adapters, unreadable evidence or moved HEAD
+cleanliness. Require the same installed host set and hook opt-in as before.
+Success requires zero installer skips/errors, a passing gate, every expected
+Claude and Antigravity link resolving to its canonical skill directory,
+any opted-in global hook bundle marked `CURRENT`, every installed Codex
+pointer naming the source with matching name/version/description, and the
+root record matching. Missing/orphaned adapters, unreadable evidence or moved HEAD
 prevent a global success claim. Do not automatically remove orphaned adapters.
 
 Report the canonical path and installed SHA, default branch and fetched SHA,
-per-host current/expected counts, gate exit code, exact project scan scope and
+per-host installed status and current/expected counts, global Antigravity
+hook status, gate exit code, exact project scan scope and
 local duplicate/override paths. Separate **shared installation current** from
 **project-local copies found**: a global reinstall cannot remove the latter.
 Codex duplicate names can coexist in discovery; do not claim the helper proves

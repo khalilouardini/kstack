@@ -16,10 +16,11 @@ git clone <stack-repo-url> <stack-root>
 cd <stack-root>
 bin/install                  # claude: symlinks into ~/.claude/skills/<name>
 bin/install --host codex     # codex: generated pointer files into ~/.codex/skills/
+bin/install --host antigravity  # symlinks into ~/.gemini/config/skills/
 ```
 
 After changes merge into the shared stack, `/update-stack` refreshes that
-recorded installation once for both hosts. `/update-stack --check` reports its
+recorded installation across installed hosts. `/update-stack --check` reports its
 source SHA and adapter status. Project-local copies remain separate; the audit
 reports them without deleting them. Do not rerun adoption/configuration steps
 in every project just to refresh the shared skills.
@@ -32,7 +33,10 @@ Read [`../hosts/HOSTS.md`](../hosts/HOSTS.md) before trusting any enforcement
 claim on a host other than `claude`. Kstack's Codex pointers register no guards,
 so `careful` and `freeze` are prompt-level in this integration. Check that the
 host discovers the generated pointers; current Codex discovery paths and hook
-support are documented in the host notes.
+support are documented in the host notes. For a manual Antigravity install, add `--with-hooks`
+to register persistent global guards. Without a matching active registration
+in global or workspace `hooks.json`, the guards are prompt-level. User and
+workspace hooks fail open on execution errors.
 
 ## 2. Write `.agents/stack.yml`
 

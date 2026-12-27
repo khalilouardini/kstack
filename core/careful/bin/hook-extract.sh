@@ -9,28 +9,85 @@
 # kept the broken one. Any future parsing fix lands here and reaches both hooks
 # by construction.
 
-# kstack_hook_extract_field PAYLOAD FIELD
-#   Prints tool_input.FIELD when PAYLOAD is valid JSON and the field is a
-#   string ("" when absent or non-string). Returns 1 when no parser is
-#   available or the payload is not parseable JSON — the CALLER decides the
-#   polarity for that case (careful asks, freeze denies).
-#
-#   python3 is tried first because it ships with macOS and most Linux distros
-#   and is reliably on PATH in a hook environment; node is the fallback.
-kstack_hook_extract_field() {
-  _khef_payload="$1"
-  _khef_field="$2"
+# Emit host:cwd on one line, followed by the complete tool argument. Never guess the host by
+# looking for a substring in a shell command or a file's replacement text.
+_kstack_hook_parse() {
   if command -v python3 >/dev/null 2>&1; then
-    printf '%s' "$_khef_payload" | python3 -c 'import sys,json
-field = sys.argv[1]
-d = json.loads(sys.stdin.read())
-c = d.get("tool_input", {}).get(field, "")
-sys.stdout.write(c if isinstance(c, str) else "")' "$_khef_field" 2>/dev/null && return 0
+    python3 -c 'import json, sys
+data = json.load(sys.stdin)
+field, *aliases = sys.argv[1:]
+cwd = "."
+if "toolCall" in data or data.get("hookEventName") == "PreToolUse":
+    print("antigravity:", end="")
+    tool = data["toolCall"]
+    args = tool["args"]
+    value = next((args.get(key) for key in aliases if args.get(key)), "")
+    required = ("run_command",) if field == "command" else ("edit_file", "write_file")
+    if not value and tool.get("name") in required:
+        sys.exit(1)
+    if "cwd" in data:
+        cwd = data["cwd"]
+        if cwd != "" and (not cwd.startswith("/") or "\n" in cwd or "\x00" in cwd):
+            sys.exit(1)
+else:
+    print("claude:", end="")
+    value = data.get("tool_input", {}).get(field, "")
+if not isinstance(value, str) or "\x00" in value:
+    sys.exit(1)
+sys.stdout.write(cwd + "\n" + value)' "$@" 2>/dev/null
+  elif command -v node >/dev/null 2>&1; then
+    node -e '
+const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const [field, ...aliases] = process.argv.slice(1);
+let value, cwd = ".";
+if ("toolCall" in data || data.hookEventName === "PreToolUse") {
+    process.stdout.write("antigravity:");
+    const {name, args} = data.toolCall;
+    value = aliases.map(key => args[key]).find(Boolean) || "";
+    const required = field === "command" ? ["run_command"] : ["edit_file", "write_file"];
+    if (!value && required.includes(name)) throw Error();
+    if ("cwd" in data) {
+        cwd = data.cwd;
+        if (cwd !== "" && (!cwd.startsWith("/") || /[\n\x00]/.test(cwd))) throw Error();
+    }
+} else {
+    process.stdout.write("claude:");
+    value = (data.tool_input || {})[field] ?? "";
+}
+if (typeof value !== "string" || value.includes("\x00")) throw Error();
+process.stdout.write(cwd + "\n" + value);' "$@" 2>/dev/null
+  else
+    return 1
   fi
-  if command -v node >/dev/null 2>&1; then
-    printf '%s' "$_khef_payload" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const c=(j&&j.tool_input&&j.tool_input[process.argv[1]])||"";process.stdout.write(typeof c==="string"?c:"")}catch(e){process.exit(3)}})' "$_khef_field" 2>/dev/null && return 0
+}
+
+# Call directly, outside a subshell. On success KSTACK_HOOK_VALUE holds the
+# logical field. A registered Antigravity hook pins the output format even
+# when empty/corrupt input or a missing parser makes auto-detection impossible.
+kstack_hook_extract_field() {
+  local payload="$1" parsed rc=0
+  case "$2" in
+    command) set -- command CommandLine ;;
+    file_path) set -- file_path Path TargetFile AbsolutePath ;;
+    *) return 1 ;;
+  esac
+  # A sentinel protects the separator and trailing newlines from Bash.
+  parsed=$(printf '%s' "$payload" | _kstack_hook_parse "$@" && printf .) || rc=1
+  case "$parsed" in
+    antigravity:*) KSTACK_HOOK_FORMAT=antigravity ;;
+    claude:*) [ "${KSTACK_HOOK_FORMAT:-}" != antigravity ] || return 1 ;;
+    *) return 1 ;;
+  esac
+  [ "$rc" -eq 0 ] || return 1
+  parsed="${parsed#*:}"
+  KSTACK_HOOK_CWD="${parsed%%$'\n'*}"
+  parsed="${parsed#*$'\n'}"
+  KSTACK_HOOK_VALUE="${parsed%.}"
+  # An omitted cwd uses the hook directory. An explicit empty cwd means
+  # Antigravity has no workspace and must not inherit the hook directory.
+  if [ -n "$KSTACK_HOOK_CWD" ]; then
+    KSTACK_HOOK_CWD=$(cd -P -- "$KSTACK_HOOK_CWD" 2>/dev/null && pwd -P) || return 1
   fi
-  return 1
 }
 
 # kstack_hook_json_string TEXT
@@ -53,13 +110,14 @@ kstack_hook_json_string() {
 }
 
 # kstack_hook_decision DECISION REASON
-#   Emits the full PreToolUse hookSpecificOutput envelope with REASON safely
-#   JSON-encoded. DECISION is "ask" or "deny". The decision MUST be nested
-#   under hookSpecificOutput — Claude Code ignores a top-level
-#   permissionDecision, which silently no-ops the block.
+# Antigravity expects strict protojson. Claude Code requires the nested
+# permissionDecision. A message in the wrong envelope can silently fail open.
 kstack_hook_decision() {
-  _khd_decision="$1"
-  _khd_reason="$2"
-  _khd_encoded=$(kstack_hook_json_string "$_khd_reason")
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":%s}}\n' "$_khd_decision" "$_khd_encoded"
+  local encoded
+  encoded=$(kstack_hook_json_string "$2")
+  if [ "${KSTACK_HOOK_FORMAT:-}" = antigravity ]; then
+    printf '{"decision":"%s","reason":%s}\n' "$1" "$encoded"
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":%s}}\n' "$1" "$encoded"
+  fi
 }

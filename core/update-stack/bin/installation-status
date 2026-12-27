@@ -10,6 +10,11 @@ import re
 import subprocess
 import sys
 
+# Import only from this helper's own checkout, never from an audited --root.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'hosts'))
+from antigravity_hooks import bundle, read_hooks
+
 
 POINTER = 'kstack pointer'
 SOURCE = re.compile(r'^Read `(.+/SKILL\.md)` with your file-reading tool', re.MULTILINE)
@@ -66,29 +71,80 @@ def pointer_issue(path: Path, canonical: Path) -> str | None:
     return None
 
 
+def audit_hooks(config: Path, root: Path, issues: list) -> dict:
+    path = config / 'hooks.json'
+    expected = bundle(root)
+    try:
+        existing = read_hooks(path)
+    except (OSError, ValueError) as error:
+        issues.append({'path': str(path), 'reason': str(error)})
+        return {'path': str(path), 'status': 'UNKNOWN'}
+    present = sorted(existing.keys() & expected.keys())
+    if not present:
+        return {'path': str(path), 'status': 'ABSENT'}
+    for name, definition in expected.items():
+        if existing.get(name) != definition:
+            issues.append({'path': str(path), 'reason': f'{name} missing, disabled or changed'})
+    return {'path': str(path), 'status': 'NEEDS_ATTENTION' if issues else 'CURRENT',
+            'entries': present}
+
+
 def host_status(expected: dict[str, Path], root: Path, home: Path, codex_home: Path,
-                managed: Path | None = None) -> dict:
+                antigravity_config: Path, managed: Path | None = None) -> dict:
     hosts = {}
-    shared = home / '.agents/skills'
-    paths = {'claude': home / '.claude/skills', 'codex': codex_home / 'skills'}
-    if managed:
-        paths.update(codex=shared, antigravity=shared)
-    for host, base in paths.items():
+    paths = {'claude': home / '.claude/skills', 'codex': codex_home / 'skills',
+             'antigravity': antigravity_config / 'skills'}
+    for host, manual in paths.items():
+        base, alternates = manual, []
+        if managed and host != 'claude':
+            base = home / '.agents/skills'
+            # kstack-sync checks the default host paths even with CLI overrides.
+            default = home / ('.codex/skills' if host == 'codex' else '.gemini/config/skills')
+            alternates = sorted({default, manual} - {base})
         issues, current = [], 0
+        info = hosts[host] = {'directory': str(base), 'expected': 0, 'current': 0,
+                              'installed': False, 'issues': issues}
+        if host == 'antigravity':
+            info['hooks'] = audit_hooks(antigravity_config, root, issues)
+        if (base.exists() or base.is_symlink()) and not base.is_dir():
+            issues.append({'path': str(base), 'reason': 'invalid skills directory'})
+            continue
+        entries = sorted(base.iterdir()) if base.is_dir() else []
+        for entry in entries:
+            if entry.name in expected:
+                continue
+            try:
+                if host == 'codex' and not managed:
+                    file = entry / 'SKILL.md'
+                    owned = file.is_file() and POINTER in file.read_text(encoding='utf-8')
+                else:
+                    owned = entry.is_symlink() and (
+                        entry.resolve().is_relative_to(root) or
+                        (managed and entry.readlink() == managed / 'active/skills' / entry.name))
+                if owned:
+                    issues.append({'skill': entry.name, 'path': str(entry), 'reason': 'orphaned kstack adapter'})
+            except (OSError, ValueError, RuntimeError) as error:
+                issues.append({'path': str(entry), 'reason': str(error)})
+        # Only manual installations can omit a host. An unrelated skill
+        # does not opt it in. Keep any orphan issues recorded above.
+        if (not managed and not any(e.name in expected for e in entries)
+                and not info.get('hooks', {}).get('entries')):
+            continue
+        info.update(installed=True, expected=len(expected))
         for name, canonical in expected.items():
             entry = base / name
             try:
-                if managed or host == 'claude':
+                if managed or host != 'codex':
                     target = canonical
                     if managed and name == 'update-stack' and 'kstack-sync' not in canonical.read_text():
                         target = managed / 'managed/update-stack/SKILL.md'
                     issue = None if (entry.is_symlink() and entry.resolve() == target.parent
                                      and (entry / 'SKILL.md').is_file()) else 'missing, copied or wrong symlink target'
-                    if managed and host != 'claude':
-                        alternate = (codex_home / 'skills' if host == 'codex'
-                                     else home / '.gemini/config/skills') / name
+                    for directory in alternates:
+                        alternate = directory / name
                         if alternate.is_symlink() or alternate.exists():
                             issue = f'duplicate host entry: {alternate}'
+                            break
                 else:
                     issue = pointer_issue(entry / 'SKILL.md', canonical)
                 if issue:
@@ -98,23 +154,7 @@ def host_status(expected: dict[str, Path], root: Path, home: Path, codex_home: P
                     current += 1
             except (OSError, ValueError, RuntimeError) as error:
                 issues.append({'skill': name, 'path': str(entry), 'reason': str(error)})
-        if base.is_dir():
-            for entry in sorted(base.iterdir()):
-                if entry.name in expected:
-                    continue
-                try:
-                    if host == 'codex' and not managed:
-                        file = entry / 'SKILL.md'
-                        owned = file.is_file() and POINTER in file.read_text(encoding='utf-8')
-                    else:
-                        owned = entry.is_symlink() and (entry.resolve().is_relative_to(root) or
-                                bool(managed and entry.readlink() == managed / 'active/skills' / entry.name))
-                    if owned:
-                        issues.append({'skill': entry.name, 'path': str(entry), 'reason': 'orphaned kstack adapter'})
-                except (OSError, ValueError, RuntimeError) as error:
-                    issues.append({'path': str(entry), 'reason': str(error)})
-        hosts[host] = {'directory': str(base), 'expected': len(expected), 'current': current,
-                       'issues': issues}
+        info['current'] = current
     return hosts
 
 
@@ -183,7 +223,7 @@ def project_status(expected: dict[str, Path], roots: list[Path]) -> tuple[list[d
 
 
 def audit(root: Path, home: Path, codex_home: Path, state: Path,
-          projects: list[Path], projects_under: list[Path]) -> dict:
+          projects: list[Path], projects_under: list[Path], antigravity_config: Path | None = None) -> dict:
     root = root.resolve(strict=True)
     expected = skills(root)
     if Path(git(root, 'rev-parse', '--show-toplevel')).resolve() != root:
@@ -204,10 +244,11 @@ def audit(root: Path, home: Path, codex_home: Path, state: Path,
     roots, errors, prunable = project_roots(root, projects, projects_under)
     overrides, scan_errors = project_status(expected, roots)
     errors.extend(scan_errors)
-    hosts = host_status(expected, root, home, codex_home, managed)
+    hosts = host_status(expected, root, home, codex_home, antigravity_config or home / '.gemini/config', managed)
     shared_current = (tracking is not None and branch == tracking.removeprefix('origin/')
                       and not dirty and not operations and head == tracking_sha and recorded is not None
                       and Path(recorded).is_absolute() and Path(recorded).resolve() == root
+                      and any(info['installed'] for info in hosts.values())
                       and all(not info['issues'] for info in hosts.values()))
     return {'shared_status': 'CURRENT' if shared_current else 'NEEDS_ATTENTION',
             'source': {'root': str(root), 'branch': branch or 'DETACHED', 'head': head,
@@ -237,7 +278,8 @@ def main() -> int:
             raise ValueError(f'missing canonical root: {record}; supply --root explicitly')
         root = args.root or Path(record.read_text().strip())
         result = audit(root.expanduser(), home, Path(os.environ.get('CODEX_HOME') or home / '.codex'),
-                       state, args.project, args.projects_under)
+                       state, args.project, args.projects_under,
+                       Path(os.environ.get('ANTIGRAVITY_CONFIG_DIR') or home / '.gemini/config'))
         print(json.dumps(result, indent=2))
         return 0 if (result['shared_status'] == 'CURRENT' and not result['projects']['overrides']
                      and not result['projects']['errors']) else 1
