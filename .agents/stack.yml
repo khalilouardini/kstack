@@ -1,0 +1,30 @@
+stack: 2
+project: dual-smoke
+scope_doc: null
+workspace_contract: null
+issue_prefix: null
+gates:
+  lint: python3 -B -m unittest -v
+  test: python3 -B -m unittest -v
+  test_full: null
+  typecheck: null
+  build: null
+review_gate:
+  skill_path: null
+  scope: null
+review_model:
+  slug: gpt-6.3-astra
+  effort: high
+  followup_slug: gpt-6.2-sol
+  escalate_paths: []
+antigravity_review_model:
+  slug: gemini-4-neon-high
+  effort: high
+ci:
+  checks: none
+identities:
+  maintainer: khalilouardini
+  reviewer: ogur-codex-bot
+  implementer: ogur-claude-bot
+protected_branches:
+  - main
