@@ -8,6 +8,8 @@
   and skill discovery for Claude Code, Codex and the Antigravity App and CLI.
 
 - `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
+- `bin/kstack-telemetry` reports local PR-loop and batch review churn in Markdown
+  or JSON. `delivery-retro` 0.2.0 accepts it as optional context for matched windows.
 
 ## 0.5.0
 

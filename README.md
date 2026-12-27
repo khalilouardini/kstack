@@ -212,6 +212,38 @@ merge lanes. `/triage-watch` opens the live table for both projects and refreshe
 their GitHub status and merge plan. These workflows leave the merge decision to
 the maintainer.
 
+### Inspect review churn
+
+Run [`bin/kstack-telemetry`](bin/kstack-telemetry) for a read-only local
+scorecard. Use `--json` for scripting, `--project owner-repo` for one repository
+and `--state-dir PATH` to override `${KSTACK_STATE:-$HOME/.kstack}`.
+`--days N` uses dated reports, CI snapshots and whole batches by start time,
+ending at the current time or an exclusive `--until` ISO timestamp. Undated
+records (including ledgers) are excluded with a warning. File times are ignored.
+
+The loop counts PRs with answered ledger entries or saved review results.
+Empty ledgers alone cannot establish a review, so the finding rate can skew
+high. Only saved results survive scratch cleanup and can supply dated loop
+evidence. Findings are distinct by PR, head, path and normalized title. Fix
+heads count distinct answered SHAs, including prose replies. A confirmed
+review with an empty ledger contributes zero. Missing ledgers are unknown.
+P75 uses nearest rank.
+
+Batch rounds count each reviewed head once per PR across selected dispatches.
+Copies with identical start records use the longest consistent journal.
+The report warns when it skips conflicting histories or whole journals the
+current [batch helper](tools/linear/orchestrate/bin/batch) cannot replay.
+This excludes older batches outside the two-to-three-ticket limit and those
+with dependent fixes or explicit second-round arbitration. Only explicit
+arbitration events and final acceptance verdicts count. Automatic arbitration
+adds no event. A repair revokes a release. A saved CI phase alone cannot
+prove a rehold.
+
+Path buckets and paperwork matches are heuristics. Repeat `--keyword` to replace
+the default case-insensitive path and title substrings listed by `--help`.
+The two sources overlap. Avoid adding their counts or treating them as delivery
+scores.
+
 ## What this stack refuses
 
 Inherited deliberately from the repo it was extracted from, which once carried
