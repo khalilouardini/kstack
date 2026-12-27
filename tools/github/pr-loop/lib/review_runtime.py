@@ -975,6 +975,8 @@ def guard_check(args, state):
     if (args.prior_reviews < 0 or args.max_total_rounds < 1
             or min(args.max_file_rounds, args.max_prod_growth_pct, args.max_prod_growth_lines) < 0):
         raise Blocked('invalid round or growth limit')
+    if args.override_cap is not None and args.head is None:
+        raise Blocked('--override-cap requires --head')
     reason_text = (args.override_cap or '').strip()
     if args.override_cap is not None and not reason_text:
         raise Blocked('empty override reason')

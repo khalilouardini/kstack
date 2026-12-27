@@ -102,6 +102,16 @@ class LoopGuardTests(unittest.TestCase):
         self.check(rows=[stats(0)], blocked='SCOPE_DRIFT_CAP')
         self.check(rows=[stats(300, 'tests/only')])
 
+    def test_override_without_head_is_rejected_without_consuming_reason(self):
+        reason = 'verify one approved fix'
+        self.check(prior=3, blocked='TOTAL_ROUND_CAP')
+        saved = self.state.read_bytes()
+        result = self.check('--override-cap', reason, prior=3, blocked='INVALID_LOOP_EVIDENCE')
+        self.assertIn('--head', result['reason'])
+        self.assertEqual(self.state.read_bytes(), saved)
+        retry = self.check('--head', 'd' * 40, '--override-cap', reason, prior=3)
+        self.assertEqual(retry['override']['head'], 'd' * 40)
+
     def test_override_is_bound_to_one_head_and_round_across_restarts(self):
         head = 'd' * 40
         reason = '2026-12-27 verify one approved fix'
@@ -112,7 +122,7 @@ class LoopGuardTests(unittest.TestCase):
         self.check('--head', 'e' * 40, '--override-cap', reason, prior=3, blocked='TOTAL_ROUND_CAP')
         self.record(head, (1, SOURCE))
         self.check('--head', head, prior=3)
-        self.check('--override-cap', reason, prior=4, blocked='TOTAL_ROUND_CAP')
+        self.check('--head', 'e' * 40, '--override-cap', reason, prior=4, blocked='TOTAL_ROUND_CAP')
         self.check(prior=4, blocked='TOTAL_ROUND_CAP')
         grant, = json.loads(self.state.read_text())['overrides']
         self.assertEqual((grant['reason'], grant['round'], grant['head']), (reason, 4, head))
@@ -126,7 +136,7 @@ class LoopGuardTests(unittest.TestCase):
     def test_scope_override_does_not_change_the_snapshot(self):
         self.check()
         rows = [stats(1, 'new')]
-        self.check('--override-cap', 'approved extension', rows=rows)
+        self.check('--head', 'a' * 40, '--override-cap', 'approved extension', rows=rows)
         self.record('a' * 40)
         self.check(rows=rows, prior=1, blocked='SCOPE_DRIFT_CAP')
 
@@ -135,7 +145,7 @@ class LoopGuardTests(unittest.TestCase):
         saved = self.state.read_bytes()
         for rows in ([stats(-1)], [stats(True)], [stats(0), stats(1)], [{}], {}):
             self.check(rows=rows, blocked='INVALID_LOOP_EVIDENCE')
-        self.check('--override-cap', ' ', blocked='INVALID_LOOP_EVIDENCE')
+        self.check('--head', 'a' * 40, '--override-cap', ' ', blocked='INVALID_LOOP_EVIDENCE')
         self.record('a' * 40, status='BLOCKED', blocked='INVALID_LOOP_EVIDENCE')
         self.record('a' * 40, (True, SOURCE), blocked='INVALID_LOOP_EVIDENCE')
         self.invoke('record', '--head', 'a' * 40, '--review-json',
