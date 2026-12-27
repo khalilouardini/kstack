@@ -1,6 +1,6 @@
 ---
 name: next
-version: 0.13.0
+version: 0.14.0
 description: Recommend one scoped Linear issue or a compatible parallel batch using live blockers, active work and file overlaps. Selection is read-only. Propose fresh Claude child sessions and delegate merges only for an explicitly authorized small batch. Use when asked to "pick my next ticket", "what should I work on next", or "what can I run in parallel". (kstack)
 ---
 
@@ -253,7 +253,9 @@ than useless.
 4. **Check blockers before recommending.** If the strongest candidate is blocked,
    recommend *the unblocking work* instead and name what it releases, only if
    that work passes the same project/team and scope gate. Otherwise report the
-   external prerequisite without making it a selected track. Two kinds:
+   external prerequisite without making it a selected track. Apply the
+   [decision checks](references/selection.md) before selection and on resume,
+   including when an upstream decision ticket is closed.
 
    - **Native Linear blockers** from `inverseRelations`. An open blocker
      excludes even a planning kickoff. Verify completion evidence under the
@@ -446,6 +448,8 @@ Do not drop this requirement when shortening a parallel kickoff.
 End every paste-ready implementation paragraph with direct instructions like
 these, including when `--parallel` collapses to one track.
 
+> After plan approval and implementation, compare the diff against the
+> approved contract and OUT per dispatch §5 before landing.
 > Preserve truthful Codex or Claude commit attribution. Use `/land` to open your
 > PR. Verify the PR number and open state for your branch on GitHub and immediately
 > run `/pr-loop <PR#>` in this session and worktree. Start without waiting for

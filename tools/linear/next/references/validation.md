@@ -75,6 +75,26 @@ ranking. A missing IN line excludes G even with top tracker priority.
   Plan-only and human kickoffs omit the flag. Repeat without `--fast` after an
   opted-in invocation and verify that the new handoffs omit the request.
 
+## Ticket contracts and plan publication (prompt-level)
+
+- Replay a completed upstream decision ticket with a required `Pending` row
+  through selection, direct dispatch and resume. Expect no launch, workspace
+  or status change, plan comment or edits. Repeat with a dated approval and
+  an unrelated pending row. Only the applicable decision matters.
+- A merged producer supplies just one side of a required join. A consumer's
+  acceptance names a field absent from the new contract. Neither case permits
+  implementation. A legacy ticket may reconstruct verified requirements in
+  the plan without changing its description. Unresolved gaps still stop.
+- Compare the ten numbered lines in chat and the issue's `## Plan` comment.
+  Replaying a verified write or recovering a timeout creates no duplicate.
+  A changed base requires a new revision and approval. A wrong issue, lost
+  line or no-write restriction prevents implementation. `/next` never posts.
+- On resume place an applicable `## Plan Check` on a later reply page.
+  Hold even an approved plan until resolved. A missing reply adds no wait.
+  A passing check grants no approval. Repeat with an authorized batch parent.
+- Add a validator excluded by OUT. Expect correction before `/land` with
+  no extra reviewer round.
+
 ## Frontend evidence handoff cases (prompt-level)
 
 - Recommend a frontend unit whose ticket names a review eval, screenshots mode,

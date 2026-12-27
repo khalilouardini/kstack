@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Linear delivery tickets carry checked upstream dependencies, consumer interfaces
+  and exclusions. Dispatch verifies decisions, posts the approval plan on the
+  issue and reads Plan Check replies before edits. Unversioned roadmap archives
+  retain their original eval checks.
+
 - `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
 
 ## 0.5.0
