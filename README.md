@@ -118,6 +118,7 @@ half-day estimate, refuses to estimate what it cannot name),
 |---|---|---|
 | [`/orchestrate`](tools/linear/orchestrate/SKILL.md) | Optionally coordinates 2–3 named `/next` tickets in the Claude Desktop parent through plan checks, review and verified merges in triage order | Prompt-level, requires explicit batch and merge authorization |
 | [`/dispatch-implementation`](tools/linear/dispatch-implementation/SKILL.md) | Starts one approved issue in an isolated worktree and automatically moves it to the contract's started status after the worktree exists | Linear write + mandatory read-back; prompt-level outside the skill |
+| [`/overnight`](core/overnight/SKILL.md) | Run a scoped prototype locally, one feature and audit at a time. Review the experimental branch and report before landing. | Git and process checks + prompt |
 | [`/investigate`](core/investigate/SKILL.md) | Root-cause debugging: no fix before the cause is found; three failed attempts stops the run; every fix ships a fail-then-pass test | prompt + optional scope lock |
 | [`/unit-test-audit`](core/unit-test-audit/SKILL.md) | Reports redundant, brittle, flaky or slow unit tests. Use `--fix` to repair tests and fixtures while preserving coverage. | prompt-level |
 | [`/careful`](core/careful/SKILL.md) | Pre-checks every shell command. Recursive deletes rooted at `/` or `$HOME` and force-pushes to the default branch are denied; the rest asks | **hook** (Claude Code, opt-in Antigravity), otherwise prompt-level |

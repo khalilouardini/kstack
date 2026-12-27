@@ -55,6 +55,9 @@ gates:                          # `lint` + `test` are the two any skill may assu
   test_full: <cmd|null>
   typecheck: <cmd|null>         # additional keys are permitted and are scored by
   build: <cmd|null>             # /health; only lint + test gate a push
+overnight:                      # optional, local experiments only
+  forbidden_paths: []           # additional repository-relative fnmatch globs
+  setup_cmd: null               # trusted provisioning command during setup only
 review_gate:
   skill_path: <path|null>       # project "prove the bug" review skill (e.g. review-engine)
   scope: <glob|null>            # diff paths that trigger it
@@ -96,6 +99,14 @@ pr_labels:                      # pr-label-sweep only
   rules: []                     # each: label + any of linear_project, linear_label,
                                 # paths (fnmatch), text (regex); a rule fires on ANY match
 ```
+
+**Local experiments.** [`/overnight`](core/overnight/SKILL.md) requires
+`gates.lint`. Its optional `overnight.forbidden_paths` extends protection for
+`scope_doc`, `workspace_contract`, root host rules, stack configuration and
+`.overnight/`. Patterns match whole relative paths case-insensitively.
+Literal directories include descendants. The initializer reviews and runs
+`overnight.setup_cmd` once if set. Otherwise follow the repository's setup
+instructions. Never infer a verification gate from a setup command.
 
 **Implementation dispatch.** For `/next`, `--executor`, `--model` and `--effort`
 each override their matching `dispatch` key. Missing or null settings use the
@@ -206,7 +217,9 @@ which continue to refuse their required missing identities/gates/CI mode.
   `~/.claude/skills/<name>` symlinks the installer creates.
 - Persistent state lives under `${KSTACK_STATE:-$HOME/.kstack}` (freeze
   boundary, per-project health history and host-local `identities.yml` at
-  `projects/<slug>/`), never inside a consuming repo.
+  `projects/<slug>/`), outside consuming repos. The disposable
+  `.overnight/` plan, logs and report belong to one ignored experimental
+  worktree. Its checkpoint digest lives in that worktree's Git directory.
 - Frontmatter: `name`, `version` (semver-ish, bump on behavior change — it is
   the cross-host drift detector), `description`.
 - Description formula, in order: one sentence of what it does; `Use when asked

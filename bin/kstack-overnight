@@ -1,0 +1,582 @@
+#!/usr/bin/env python3
+"""Run a prepared local experiment. Only an audited commit can fast-forward it."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+SKILL = Path(__file__).resolve().parents[1] / "core/overnight"
+ROOT = Path.cwd()
+RUN = ROOT / ".overnight"
+PLAN = RUN / "features.json"
+CONFIG = ROOT / ".agents/stack.yml"
+ENGINES = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+SHA = re.compile(r"[0-9a-f]{40,64}")
+
+
+class Stop(Exception):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Stop(reason)
+
+
+def atomic(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+
+def clean(branch, head):
+    require(git("branch", "--show-current") == branch and git("rev-parse", "HEAD") == head,
+            "experimental branch or HEAD changed")
+    require(not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"),
+            "dirty working tree")
+
+
+def nonempty(value):
+    return isinstance(value, str) and value.strip() and "\0" not in value
+
+
+def strings(items):
+    return isinstance(items, list) and all(nonempty(item) for item in items)
+
+
+def config():
+    # Normalize YAML interactively with a real safe loader (see SKILL.md).
+    require(git("ls-files", "--", ".agents/stack.yml") and not CONFIG.is_symlink(),
+            "require tracked .agents/stack.yml")
+    source = digest(CONFIG)
+    snapshot = json.loads((RUN / "stack.json").read_text())
+    require(snapshot["sha256"] == source, ".agents/stack.yml changed, refresh stack.json")
+    stack = snapshot["stack"]
+    gates = stack.get("gates") or {}
+    require(nonempty(gates.get("lint")), "missing gates.lint")
+    require(gates["lint"].strip() != (gates.get("test_full") or "").strip(),
+            "gates.lint cannot invoke gates.test_full")
+    settings = stack.get("overnight") or {}
+    paths = settings.get("forbidden_paths", [])
+    branches = stack.get("protected_branches", [])
+    if paths is None:
+        paths = []
+    if branches is None:
+        branches = []
+    require(strings(paths) and strings(branches), "invalid overnight.forbidden_paths or protected_branches")
+    paths = paths + [".overnight", ".agents/stack.yml", "AGENTS.md", "CLAUDE.md"]
+    for key in ("scope_doc", "workspace_contract"):
+        if stack.get(key) is not None:
+            paths.append(stack[key])
+    require(strings(paths) and all(not p.startswith("/") and ".." not in Path(p).parts for p in paths),
+            "expected repository-relative forbidden_paths")
+    return gates, [str(Path(p)) for p in paths], branches
+
+
+def validate(features, gates, fresh):
+    require(isinstance(features, list) and 3 <= len(features) <= 8, "expected 3–8 features")
+    seen = {}
+    for f in features:
+        key = f["id"]
+        require(ID.fullmatch(key) and key.lower() not in {k.lower() for k in seen},
+                "invalid or duplicate feature ID")
+        deps = f["depends_on"]
+        require(strings(deps) and set(deps) <= seen.keys(), f"{key}: dependencies must precede feature")
+        require(strings(f["acceptance"]) and f["acceptance"], f"{key}: empty acceptance")
+        cmd = f["verify_cmd"]
+        require(nonempty(cmd) and cmd.strip() != (gates.get("test_full") or "").strip(),
+                f"{key}: require targeted verify_cmd")
+        cap = f.setdefault("max_attempts", 3)
+        n = f.setdefault("attempts", 0)
+        status = f.setdefault("status", "pending")
+        require(type(cap) is int and type(n) is int and cap > 0 and 0 <= n <= cap,
+                f"{key}: invalid attempts")
+        require(status in ("pending", "in_progress", "ready_for_audit", "needs_fix",
+                           "approved", "passed", "blocked") and f["passes"] is (status == "passed"),
+                f"{key}: inconsistent state")
+        if fresh:
+            require(status == "pending" and n == 0, f"{key}: new features must be pending")
+        if status not in ("pending", "blocked"):
+            require(all(seen[d]["passes"] for d in deps), f"{key}: unmet dependencies")
+        if status in ("ready_for_audit", "approved", "passed"):
+            require(SHA.fullmatch(f["head"]), f"{key}: invalid candidate")
+        seen[key] = f
+    return seen
+
+
+def environment():
+    # Keep local toolchains and host login, remove inherited controller sessions
+    # and common application/tracker credentials. This is not an OS sandbox.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_",
+           "LINEAR_", "AWS_", "STRIPE_")) and not k.endswith(("_API_KEY", "_ACCESS_TOKEN"))
+           and k not in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
+                         "CLAUDECODE", "ANTIGRAVITY_CONVERSATION_ID", "SSH_AUTH_SOCK")}
+    env.update(GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", OVERNIGHT_BUDGET_USD="0")
+    return env
+
+
+def execute(argv, cwd, timeout, *, combined=False):
+    """Use files so a background server holding stdout cannot stall wait()."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(argv, cwd=cwd, env=environment(), stdin=subprocess.DEVNULL,
+                                start_new_session=True, stdout=out, stderr=out if combined else err)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = 124
+            err.write(b"\nprocess timed out\n")
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+                time.sleep(0.15)
+                # Reap an exited leader before signalling surviving descendants.
+                # macOS returns EPERM for a group containing only a zombie.
+                proc.poll()
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        out.seek(0)
+        err.seek(0)
+        return code, out.read(), err.read()
+
+
+@contextlib.contextmanager
+def checkout(branch, head, links=()):
+    """No remote or shared refs. The scratch repo borrows only the object store."""
+    with tempfile.TemporaryDirectory(prefix="kstack-overnight-") as tmp:
+        cwd = Path(tmp).resolve()
+        git("clone", "-q", "--shared", "--single-branch", "--branch", branch,
+            "--no-checkout", str(ROOT), ".", cwd=cwd)
+        git("remote", "remove", "origin", cwd=cwd)
+        git("checkout", "-q", "-B", branch, head, cwd=cwd)
+        info = cwd / ".git/info/exclude"
+        with info.open("a") as out:
+            out.write("\n/.overnight/\n")
+            # Directory-only patterns (node_modules/) don't ignore symlinks.
+            for name in links:
+                out.write("/" + name + "\n")
+        local = cwd / ".overnight"
+        local.mkdir()
+        for name in links:
+            link = cwd / name
+            require(link.parent.resolve().is_relative_to(cwd), "fixture outside candidate")
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(ROOT / name)
+        require(not git("status", "--porcelain", cwd=cwd), "dirty scratch checkout after provisioning")
+        yield cwd
+
+
+def invoke(engine, prompt, cwd, model=None, turns=None, readonly=False):
+    if engine == "codex":
+        argv = ["codex", "exec", "--ephemeral"]
+        if readonly:
+            argv += ["--sandbox", "read-only"]
+    elif engine == "claude":
+        tools = "Read,Grep,Glob" if readonly else "Read,Grep,Glob,Edit,Write,Bash"
+        argv = ["claude", "--print", "--output-format", "json", "--no-session-persistence",
+                "--strict-mcp-config", "--tools", tools,
+                "--permission-mode", "auto", "--permission-prompts", "none"]
+        if turns:
+            argv += ["--max-turns", str(turns)]
+    else:
+        argv = ["agy", "--output-format", "json"]
+    if model:
+        argv += ["--model", model]
+    if engine == "antigravity":
+        argv.append("-p")
+    code, out, err = execute(argv + [prompt], cwd, 3600)
+    text = out.decode(errors="replace").strip()
+    if engine != "codex" and not code and text:
+        try:
+            data = json.loads(text)
+            if engine == "claude":
+                ok = (data.get("type") == "result" and data.get("subtype") == "success"
+                      and data.get("is_error") is False and data.get("permission_denials") == [])
+                result = data.get("result")
+            else:
+                ok = data.get("status") == "SUCCESS" and not data.get("error") and not data.get("denied_actions")
+                result = data.get("response")
+            if ok and isinstance(result, str):
+                text = result.strip()
+            else:
+                code = 1
+        except (ValueError, AttributeError):
+            code = 1
+    diagnostic = err.decode(errors="replace").strip()
+    if re.search(r"(?im)^(?:error[: ]+)?(?:quota exceeded|rate limit|authentication failed|not logged in|"
+                 r"you.ve hit your (?:usage )?limit|unauthorized|insufficient credits|429\b)", text or diagnostic):
+        code = 1
+    return code, text, diagnostic
+
+
+def verdict(text, feature):
+    try:
+        result = json.loads(text)
+        if (result["id"] == feature["id"] and result["head"] == feature["head"]
+                and type(result["passes"]) is bool and strings(result["findings"])):
+            findings = result["findings"]
+            if result["passes"] and not findings:
+                return []
+            if not result["passes"] and findings and all(
+                    re.match(r"^[^:\n]+:[1-9]\d*:\s*\S", line) for line in findings):
+                return findings
+    except (ValueError, KeyError, TypeError):
+        pass
+    raise Stop("auditor returned no valid verdict for this feature and commit")
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    modes = parser.add_mutually_exclusive_group()
+    for flag in ("dry-run", "preflight", "resume"):
+        modes.add_argument("--" + flag, action="store_true")
+    parser.add_argument("--max-iters", type=int, default=24)
+    parser.add_argument("--concurrency", type=int, choices=[1], default=1)
+    parser.add_argument("--worker-engine", choices=ENGINES, default="claude")
+    parser.add_argument("--worker-model")
+    parser.add_argument("--worker-max-turns", type=int)
+    audit = parser.add_mutually_exclusive_group()
+    audit.add_argument("--auditor-engine", choices=ENGINES)
+    audit.add_argument("--same-engine-audit", action="store_true")
+    parser.add_argument("--budget-usd", default="0")
+    args = parser.parse_args()
+    require(args.max_iters > 0 and re.fullmatch(r"(0|[1-9]\d*)(\.\d{1,2})?", args.budget_usd),
+            "invalid --max-iters or --budget-usd")
+    if args.worker_max_turns is not None:
+        require(args.worker_engine == "claude" and args.worker_max_turns > 0,
+                "--worker-max-turns requires Claude and a positive integer")
+    if args.worker_model is not None:
+        require(re.fullmatch(r"[\w][\w./:-]*", args.worker_model), "invalid --worker-model")
+    worker = args.worker_engine
+    require(args.auditor_engine != worker, "use --same-engine-audit to opt into same-engine review")
+    if args.same_engine_audit:
+        args.auditor_engine = worker
+    elif not args.auditor_engine:
+        choices = [name for name in ENGINES if name != worker]
+        args.auditor_engine = next((e for e in choices if shutil.which(ENGINES[e])), choices[0])
+    return args
+
+
+class Shift:
+    def __init__(self, args):
+        self.args = args
+        self.seal = Path(git("rev-parse", "--git-dir")) / "overnight.sha256"
+        self.branch = git("branch", "--show-current")
+        require(re.fullmatch(r"exp/[a-z0-9][a-z0-9-]*", self.branch), "expected exp/<slug> branch")
+        require(Path(git("rev-parse", "--show-toplevel")).resolve() == ROOT and
+                Path(git("rev-parse", "--git-common-dir")).resolve() !=
+                Path(git("rev-parse", "--git-dir")).resolve(), "requires linked worktree root")
+        require(not RUN.is_symlink() and not git("ls-files", "--", ".overnight")
+                and not subprocess.call(["git", "check-ignore", "-q", ".overnight/features.json"]),
+                "require ignored, untracked .overnight/ directory")
+        gates, self.paths, protected = config()
+        require(not any(fnmatch.fnmatchcase(self.branch, p) for p in protected), "protected branch")
+        defaults = git("for-each-ref", "--format=%(symref)", "refs/remotes").splitlines()
+        require(not any(ref.endswith("/" + self.branch) for ref in defaults), "default branch")
+        self.lint = gates["lint"]
+        self.state = json.loads(PLAN.read_text())
+        self.run = self.state.get("run")
+        self.features = validate(self.state["features"], gates, self.run is None)
+        spec = RUN / "SPEC.md"
+        require(nonempty(spec.read_text()), "empty SPEC.md")
+        self.binding = dict(branch=self.branch, config=digest(CONFIG), stack=digest(RUN / "stack.json"),
+                            spec=digest(spec), worker=args.worker_engine, model=args.worker_model,
+                            turns=args.worker_max_turns, auditor=args.auditor_engine, budget=args.budget_usd)
+        self.links = self.state.get("links", [])
+        require(strings(self.links), "invalid links")
+        for name in self.links:
+            require(re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", name)
+                    and all(part not in (".", "..", ".git", ".overnight") for part in name.split("/"))
+                    and (ROOT / name).exists() and not git("ls-files", "--", name)
+                    and subprocess.call(["git", "check-ignore", "-q", "--", name]) == 0,
+                    f"require ignored provisioned path: {name}")
+        if self.run is not None:
+            require(self.binding == self.run["binding"], "preflight inputs or engine flags changed")
+            require(digest(PLAN) in self.seal.read_text().split(), "features.json differs from runner checkpoint")
+        self.head = git("rev-parse", "HEAD")
+        clean(self.branch, self.head)
+        if self.run:
+            approved = [f["head"] for f in self.features.values() if f["status"] == "approved"]
+            require(self.head in [self.run["head"], *approved], "HEAD differs from runner checkpoint")
+
+    def save(self):
+        data = (json.dumps(self.state, indent=2) + "\n").encode()
+        checksum = hashlib.sha256(data).hexdigest().encode()
+        # A crash between renames must leave the old or new file resumable.
+        atomic(self.seal, digest(PLAN).encode() + b" " + checksum)
+        atomic(PLAN, data)
+        atomic(self.seal, checksum)
+
+    def preflight(self):
+        require(not self.run or not self.run["started"], "already started, use --resume")
+        code, out, err = execute(["bash", "-eo", "pipefail", "-c", self.lint], ROOT, 1800, combined=True)
+        atomic(RUN / "preflight.log", out + err)
+        require(not code, "gates.lint failed, see .overnight/preflight.log")
+        clean(self.branch, self.head)
+        for role in ("worker", "auditor"):
+            with checkout(self.branch, self.head, self.links if role == "worker" else ()) as cwd:
+                reply = self.cli(role, cwd, "Smoke test. Use no tools. Reply only OVERNIGHT_OK.", smoke=True)
+                require(reply == "OVERNIGHT_OK", f"{role} smoke test failed")
+        self.state["run"] = dict(binding=self.binding, base=self.head, head=self.head,
+                                 started=False, checks=[])
+        self.save()
+        flags = [flag for flag in sys.argv[1:] if flag != "--preflight"]
+        print("cd " + shlex.quote(str(ROOT)) + " && " +
+              shlex.join([str(Path(__file__).resolve()), *flags]))
+
+    def cli(self, role, cwd, prompt, smoke=False):
+        worker = role == "worker"
+        engine = self.binding[role]
+        code, text, err = invoke(engine, prompt, cwd, self.args.worker_model if worker else None,
+                                 self.args.worker_max_turns if worker else None, not worker or smoke)
+        if code or (worker and not text):
+            message = f"{engine} {role} exited {code}: {(err or text)[-500:]}"
+            if smoke:
+                raise Stop(message)
+            raise CLIError(message)
+        return text
+
+    def choose(self):
+        for f in self.features.values():
+            if f["status"] in ("in_progress", "ready_for_audit", "approved"):
+                return f
+        for f in self.features.values():
+            if f["status"] in ("pending", "needs_fix") and all(
+                    self.features[d]["passes"] for d in f["depends_on"]):
+                return f
+        return None
+
+    def prompt(self, role, f, cwd):
+        local = cwd / ".overnight"
+        shutil.copyfile(RUN / "SPEC.md", local / "SPEC.md")
+        (local / "audit_findings.md").write_text(f.get("reason", ""))
+        (local / "features.json").write_bytes(PLAN.read_bytes())
+        template = (SKILL / "references" / (role + "-prompt.md")).read_text()
+        return (f"TARGET FEATURE: {f['id']}\n{template}\nBranch: {self.branch}\n"
+                f"Protected paths: {json.dumps(self.paths)}\n"
+                f"Generated application spending ceiling in USD: {self.args.budget_usd}\n"
+                f"Feature: {json.dumps(f)}")
+
+    def reject(self, f, reason):
+        f["reason"] = reason
+        exhausted = f["attempts"] >= f["max_attempts"]
+        f["status"] = "blocked" if exhausted or any(
+            not self.features[d]["passes"] for d in f["depends_on"]) else "needs_fix"
+        f.pop("head", None)
+        atomic(RUN / "audit_findings.md", (f["id"] + "\n" + reason + "\n").encode())
+        self.save()
+
+    def check(self, cwd, f, *, guard_only=False):
+        argv = [str(SKILL / "bin/verify.sh"), self.branch, self.run["head"],
+                f["head"], json.dumps(self.paths)]
+        if not guard_only:
+            argv.extend([self.lint, f["verify_cmd"]])
+        code, out, err = execute(argv, cwd, 1800, combined=True)
+        if guard_only and not code:
+            return True
+        log = f"{f['id']}-{f['attempts']}-{len(self.run['checks']) + 1}.log"
+        atomic(RUN / log, out + err)
+        self.run["checks"].append(dict(id=f["id"], head=f["head"], exit=code, log=log))
+        for ext in ("png", "jpg", "jpeg", "webp"):
+            for path in (cwd / ".overnight").rglob("*." + ext):
+                if path.is_file() and not path.is_symlink():
+                    atomic(RUN / (log + "-" + path.name), path.read_bytes())
+        if code:
+            if not guard_only:
+                atomic(RUN / (f["id"] + ".patch"), self.diff(f))
+            self.reject(f, f"verify.sh exited {code}\n" + (out + err)[-4000:].decode(errors="replace"))
+            return False
+        return True
+
+    def diff(self, f):
+        return subprocess.check_output(["git", "diff", "--no-ext-diff", self.run["head"], f["head"]])
+
+    def verify(self, f):
+        # Ignore the worker's untracked build artifacts, Git index and local config.
+        with checkout(self.branch, f["head"], self.links) as cwd:
+            if not self.check(cwd, f):
+                return
+        f["status"] = "ready_for_audit"
+        self.save()
+
+    def work(self, f):
+        f.update(status="in_progress", attempts=f["attempts"] + 1)
+        self.save()
+        with checkout(self.branch, self.run["head"], self.links) as cwd:
+            previous = RUN / (f["id"] + ".patch")
+            if previous.exists():
+                shutil.copyfile(previous, cwd / ".overnight/previous.patch")
+            prompt = self.prompt("worker", f, cwd)
+            self.cli("worker", cwd, prompt)
+            if (cwd / ".overnight/features.json").read_bytes() != PLAN.read_bytes():
+                self.reject(f, "worker changed features.json")
+                return
+            f["head"] = git("rev-parse", "HEAD", cwd=cwd)
+            if not self.check(cwd, f, guard_only=True):
+                return
+            # Import the object only, never the worker's refs or config.
+            git("fetch", "-q", "--no-tags", "--no-write-fetch-head", str(cwd), f["head"])
+        self.verify(f)
+
+    def audit(self, f):
+        with checkout(self.branch, f["head"]) as cwd:
+            diff = self.diff(f)
+            local = cwd / ".overnight"
+            (local / "change.diff").write_bytes(diff)
+            shutil.copyfile(RUN / self.run["checks"][-1]["log"], local / "verification.log")
+            prompt = self.prompt("auditor", f, cwd)
+            text = self.cli("auditor", cwd, prompt)
+            require(git("branch", "--show-current", cwd=cwd) == self.branch
+                    and git("rev-parse", "HEAD", cwd=cwd) == f["head"]
+                    and not git("status", "--porcelain", "--untracked-files=all", cwd=cwd)
+                    and (local / "features.json").read_bytes() == PLAN.read_bytes(),
+                    "auditor modified the review checkout")
+            findings = verdict(text, f)
+            if findings:
+                atomic(RUN / (f["id"] + ".patch"), diff)
+                self.reject(f, "\n".join(findings))
+                return
+            f["status"] = "approved"
+            self.save()
+
+    def accept(self, f):
+        # A crash on either side of the fast-forward is recoverable.
+        clean(self.branch, self.head)
+        if self.head != f["head"]:
+            git("merge", "--ff-only", "--quiet", f["head"])
+        clean(self.branch, f["head"])
+        self.head = self.run["head"] = f["head"]
+        f.update(status="passed", passes=True)
+        f.pop("reason", None)
+        self.save()
+
+    def loop(self):
+        require(self.run and self.run["started"] == self.args.resume,
+                "run --preflight first, use --resume only for a started run")
+        self.run["started"] = True
+        self.save()
+        failures = 0
+        for _ in range(self.args.max_iters):
+            f = self.choose()
+            if not f:
+                break
+            clean(self.branch, self.run["head"] if f["status"] != "approved" else self.head)
+            if f["status"] == "in_progress":
+                f.update(status="pending", attempts=f["attempts"] - 1)
+            print(f"{f['id']} {f['status']}", flush=True)
+            try:
+                if f["status"] == "ready_for_audit":
+                    self.verify(f)
+                elif f["status"] != "approved":
+                    if f["attempts"] >= f["max_attempts"]:
+                        self.reject(f, "max_attempts")
+                        continue
+                    self.work(f)
+                    failures = 0
+                if f["status"] == "ready_for_audit":
+                    self.audit(f)
+                    failures = 0
+                if f["status"] == "approved":
+                    self.accept(f)
+            except CLIError as exc:
+                if f["status"] == "in_progress":
+                    f.update(status="pending", attempts=f["attempts"] - 1)
+                self.save()
+                failures += 1
+                print(exc, file=sys.stderr)
+                if failures >= 2:
+                    raise Stop(f"two consecutive CLI failures: {exc}")
+        if self.choose():
+            raise Stop("max_iters reached")
+        for f in self.features.values():
+            if not f["passes"] and f["status"] != "blocked":
+                self.reject(f, "blocked dependency: " + ", ".join(
+                    d for d in f["depends_on"] if not self.features[d]["passes"]))
+        require(all(f["passes"] for f in self.features.values()), "blocked features")
+
+    def report(self, reason):
+        base = self.run["base"]
+        commits = git("log", "--reverse", "--oneline", base + ".." + self.run["head"])
+        lines = ["# Overnight report", "", reason, "",
+                 f"{self.branch} · {self.args.worker_engine} → {self.args.auditor_engine} · "
+                 f"application budget USD {self.args.budget_usd}", "", "## Features"]
+        for f in self.features.values():
+            lines.append(f"- {f['id']} — {f['status']} ({f['attempts']}/{f['max_attempts']}) "
+                         + f.get("reason", ""))
+        lines += ["", "## Accepted commits", commits or "None", "", "## Screenshots"]
+        lines.extend(str(path) for path in sorted(RUN.glob("*.log-*")))
+        lines += ["", "## Review", "Inspect the diff and report before using /land in the host.",
+                  "Use make preview only if the project defines it.", "~~~sh",
+                  "cd " + shlex.quote(str(ROOT)), f"git diff {base} HEAD", "make preview", "~~~",
+                  "To discard the checkout, save any evidence first. The branch remains local.",
+                  "~~~sh", "cd " + shlex.quote(str(ROOT.parent)),
+                  "git -C " + shlex.quote(git("worktree", "list", "--porcelain").splitlines()[0][9:])
+                  + " worktree remove " + shlex.quote(str(ROOT)), "~~~", "", "## Verification"]
+        for check in self.run["checks"]:
+            log = check["log"]
+            lines.extend([f"### {check['id']} {check['head']} exit {check['exit']} ({log})",
+                          "~~~text", (RUN / log).read_bytes().decode(errors="replace"), "~~~"])
+        atomic(RUN / "OVERNIGHT_REPORT.md", ("\n".join(lines) + "\n").encode())
+
+
+class CLIError(Exception):
+    pass
+
+
+def interrupt(signum, frame):
+    raise Stop(f"interrupted by signal {signum}")
+
+
+def main():
+    args = options()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, interrupt)
+    require(RUN.is_dir() and not RUN.is_symlink(), "missing .overnight/ setup")
+    # Lock the directory inode across atomic state replacements.
+    lock = os.open(RUN, os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    shift = Shift(args)
+    if args.dry_run:
+        print(json.dumps(dict(binding=shift.binding, lint=shift.lint, forbidden_paths=shift.paths,
+                              next=shift.choose(), max_iters=args.max_iters), indent=2))
+    elif args.preflight:
+        shift.preflight()
+    else:
+        try:
+            shift.loop()
+        except Exception as exc:
+            if shift.run:
+                shift.report(str(exc))
+            raise
+        shift.report("Complete")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Stop, OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as exc:
+        sys.exit("overnight: " + str(exc))

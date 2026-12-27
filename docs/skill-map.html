@@ -366,6 +366,7 @@ const SKILLS = [
 
   { n:"/orchestrate", href:"../tools/linear/orchestrate/SKILL.md", t:"linear", p:2, e:"prompt", does:"The Claude Desktop parent checks plans, arbitrates non-blocking findings after round two and verifies merges in triage order for an explicitly authorized batch of 2–3 /next tickets.", says:["orchestrate this batch","resume the launched batch"] },
   { n:"/dispatch-implementation", href:"../tools/linear/dispatch-implementation/SKILL.md", t:"linear", p:2, e:"prompt", does:"Starts one approved issue in one isolated branch and worktree. Only after that evidence exists, automatically moves the Linear issue to the contract's started status and reads it back before launching a plan-only executor.", says:["start this ticket","tackle ISSUE-123","dispatch this issue"] },
+  { n:"/overnight", href:"../core/overnight/SKILL.md", t:"core", p:2, e:"prompt", does:"Builds a local experimental branch one feature at a time. Checks each commit and requires an independent audit before acceptance. Leaves a report for human review.", says:["build this overnight","run an unattended local prototype"] },
   { n:"/investigate", href:"../core/investigate/SKILL.md", t:"core", p:2, e:"prompt", does:"Root-cause debugging under one rule: no fix before the cause is found. Three failed attempts stops the run. Every fix ships a test that failed before and passes after.", says:["why is this broken?","it worked yesterday","wtf"] },
   { n:"/unit-test-audit", href:"../core/unit-test-audit/SKILL.md", t:"core", p:2, e:"prompt", does:"Finds duplicate cases, assertions that cannot fail, brittle checks, flaky tests and expensive setup. Read-only by default. With --fix, changes only tests and fixtures and requires proof of retained coverage before removal.", says:["audit the unit tests","find test bloat","audit and fix flaky tests"] },
   { n:"/careful", href:"../core/careful/SKILL.md", t:"core", p:2, e:"hook", does:"Pre-checks every shell command. Recursive deletes rooted at / or $HOME and force-pushes to the default branch are denied outright; the rest of the destructive set asks first.", says:["be careful","we're touching prod"] },
@@ -437,6 +438,7 @@ PHASES.forEach((ph, i) => {
 
 const LADDER = [
   { k:"(nothing)", d:"a fresh repo, no config", v:[["core","/stack"],["core","/investigate"],["core","/unit-test-audit"],["core","/careful"],["core","/freeze"],["core","/unfreeze"],["core","/explain-diff-html"],["core","/summarize-change"]] },
+  { k:"gates.lint", d:"local lint and feature-specific checks", v:[["core","/overnight"]] },
   { k:"gates.lint · gates.test", d:"your authoritative commands", v:[["core","/land"],["core","/health"]] },
   { k:"scope_doc", d:"what's in and out right now", v:[["roles","/spec"],["roles","/triage"],["roles","product-manager"],["roles","tech-lead"],["roles","designer"],["roles","qa"]] },
   { k:"identities.maintainer · identities.reviewer · identities.implementer", d:"who governs, reviews, and implements", v:[["gh","/review-claude-pr"],["gh","/review-comments"],["gh","/pr-loop"]] },

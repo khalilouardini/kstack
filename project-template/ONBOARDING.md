@@ -54,6 +54,7 @@ Optional settings can have documented defaults.
 | You configure | You get |
 |---|---|
 | nothing — no `stack.yml` at all | `/stack`, `/careful`, `/freeze`, `/unfreeze`, `/investigate`, `/explain-diff-html`; `/summarize-change` also briefs a local branch or range, with available intent evidence. |
+| `gates.lint` | [`/overnight`](../core/overnight/SKILL.md) also needs targeted feature commands and local model CLIs. Optional `overnight.forbidden_paths` and `overnight.setup_cmd` configure protection and setup. |
 | `gates.lint` + `gates.test` | `/land` (gates before commit) and `/health` (scores your own checks). Both **refuse** without them — a gate that defaults open is not a gate. |
 | `gates.test_full` | `/health --full`, and `/land`'s full-suite path. |
 | `scope_doc` | the four role contracts, `/spec`, `/triage`, and `/next` gating. Without it, `/triage` and `/next` refuse to issue a verdict. |
