@@ -14,6 +14,7 @@
 - `/pr-loop` supports independent Antigravity, Claude and Codex reviewers.
   The first round tries both available independent engines and requires one.
   Follow-ups use one reviewer. `--single-reviewer` limits the first round too.
+  Malformed local Triage Watch records no longer interrupt reviewer launches.
 - `/orchestrate` requires explicit authority over two or three named tickets.
   After round two it arbitrates non-blockers and files valid P2 follow-ups.
   P0/P1 still require fixes and fresh independent review.

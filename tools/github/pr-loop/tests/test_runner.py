@@ -402,6 +402,22 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report['reused'])
         self.assertFalse(any(c['name'] == 'claude' for c in state['calls']))
 
+    def test_watch_status_cannot_interrupt_either_reviewer(self):
+        self.env['KSTACK_STATE'] = str(self.root)
+        run = 'd' * 32
+        record = self.root / 'pr-loop/watch/example/repo/16' / (run + '.json')
+        record.parent.mkdir(parents=True)
+        for i, previous in enumerate(([1], {'stage': [], 'round': 1})):
+            with self.subTest(previous=previous):
+                record.write_text(json.dumps(previous))
+                result, report, _ = self.invoke('Claude', extra=[
+                    '--watch-loop', run, str(os.getpid()), '1', '2', 'false',
+                    '--review-slots', '1', '--slot-state', str(self.root),
+                    '--report-dir', str(self.root / f'watch-{i}')])
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual([r['engine'] for r in report['reviews']], ['codex', 'antigravity'])
+                self.assertIn('Could not publish local loop status', result.stderr)
+
     def test_review_permit_is_held_only_for_paid_process(self):
         value = route('Codex')
         key = hashlib.sha256(value['reviewer'].casefold().encode()).hexdigest()

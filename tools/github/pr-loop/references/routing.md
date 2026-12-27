@@ -196,6 +196,7 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
   --repo-root "$REPO_ROOT" --owner-repo "$OWNER_REPO" --pr "$PR" --head "$HEAD" \
   --route "$SCRATCH/route.json" \
   --skill "$REVIEW_SKILL" --model "$MODEL" --effort "$EFFORT" \
+  --watch-loop "$WATCH_RUN" "$$" "$N" "$MAX_ROUNDS" "$DEFER_CI" \
   --report-dir "$SCRATCH/round-$N" "${REVIEW_ARGS[@]}" "${REVIEWER_ARGS[@]}" \
   > "$SCRATCH/round-$N.json"
 ```

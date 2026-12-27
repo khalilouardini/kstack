@@ -457,8 +457,10 @@ paths.
 
 Launch and verify each independent reviewer through `bin/run-review` as specified
 in the shared routing contract. It inherits host permissions, captures reports,
-and verifies submitted GitHub evidence. Permission or authentication failures
-block; never change host policy to make a review succeed.
+and verifies submitted GitHub evidence. Automatic selection may skip a
+reviewer whose CLI is signed out before launch. A missing GitHub credential,
+a denied required operation or a failure after launch blocks the round.
+Never change host policy to make a review succeed.
 
 ## Deferred CI after preflight
 

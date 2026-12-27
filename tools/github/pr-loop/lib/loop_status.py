@@ -66,6 +66,9 @@ def write_status(root, args):
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / (args.run + ".json")
     previous = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(previous, dict) or (previous and (
+            not isinstance(previous.get("stage"), str) or type(previous.get("round")) is not int)):
+        raise ValueError("Invalid previous loop status")
     if previous and (previous["stage"] in TERMINAL or previous["controller"] != args.controller
                      or previous["controllerStamp"] != stamp or previous["round"] > args.round):
         raise ValueError("Invalid transition for this invocation")
