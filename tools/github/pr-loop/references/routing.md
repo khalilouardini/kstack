@@ -109,7 +109,11 @@ review-comments requires implementer_engine before edits/replies.
 
 ## Model and launch contract
 
-Codex preserves review_model defaults, first-review risk escalation, and --fast.
+Codex resolves [`review_model`](../../../../CONVENTIONS.md#2-per-project-configuration--agentsstackyml)
+before each paid round. Only the first review can trigger risk escalation.
+Follow-ups use `followup_slug` and the ordinary effort.
+The loop enables Fast mode for Codex by default and accepts `--no-fast` to use
+the host's configured service tier.
 Claude uses claude_review_model.slug/effort, defaulting to sonnet/high. Explicit
 --model/--effort override the selected engine only. Reject GPT settings and --fast
 for Claude; never pass Codex service-tier or reasoning flags to it. A model alias
@@ -127,7 +131,8 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/run-review" \
 ```
 
 REVIEW_SKILL is the readable canonical absolute review-claude-pr/SKILL.md path,
-not a generated pointer. REVIEW_ARGS contains --fast only for Codex when asked.
+not a generated pointer. `REVIEW_ARGS` contains `--fast` for Codex unless the
+invocation includes `--no-fast`.
 Use a new report directory outside the consuming repository. Check exit status
 and parse JSON: FINDINGS or REVIEW_CLEAR is review evidence, **never CLEAN**.
 A nonzero status, invalid JSON or missing result blocks. Keep reports private;
@@ -168,7 +173,9 @@ A BLOCKED report can carry three pointers besides `reason`, all non-secret:
   same evidence rules as reuse. The round stays BLOCKED; a later run-review at this
   head reuses that review without a paid launch.
 
-Verified local CLI surfaces: Claude Code 2.1.290 and codex-cli 0.160.1. Claude
+For GPT-6.3 Astra with ChatGPT sign-in, OpenAI
+[recommends Codex CLI 0.177.1 or later](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt).
+The CLI flags were tested with Claude Code 2.1.290 and codex-cli 0.160.1. Claude
 uses `--print --output-format json --permission-prompts none --model ... --effort
 ...`, after `claude auth status` reports loggedIn. Exact-head reuse does not need a
 model login or installed model CLI, only verified GitHub evidence. Codex uses `exec -C ... -o ...
@@ -233,7 +240,7 @@ start with `[P0]`–`[P3]` and a title; do not omit them from the summary.
 
 Reuse remains account + engine + exact SHA scoped. The helper never reports
 CLEAN; pr-loop still applies its durable finding ledger, bounded rounds,
-implementation and push guards, graph admission, current CI policy, and final
+implementation and push guards, current CI policy, and final
 head recheck even for ci.checks:none. Those controller steps remain prompt-level.
 Report route/provenance, actual reviewer engine and posting account separately,
 requested model/effort, review URL/ID/head, reuse and CLI status, and CI evidence.

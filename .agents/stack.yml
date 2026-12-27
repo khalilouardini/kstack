@@ -32,19 +32,20 @@ review_gate:
   scope: null
 
 # Model + effort for pr-loop's `codex exec` reviewer rounds (CONVENTIONS.md §2).
-# Sol/high is normal. Astra/high is a first-review exception for high-risk paths;
-# use --model gpt-6-luna for an economy pass.
+# Astra reviews the first head at high effort, or xhigh for the paths below.
+# Sol checks subsequent fixes at high effort.
 review_model:
-  slug: gpt-6.2-sol
+  slug: gpt-6.3-astra
+  followup_slug: gpt-6.2-sol
   effort: high
-  escalated_slug: gpt-6.2-astra
+  escalated_slug: gpt-6.3-astra
   escalate_above_lines: null
   escalate_above_files: null
   escalate_paths:
     - ".github/workflows/**"
     - "bin/**"
     - "tools/github/**"
-  escalated_effort: high
+  escalated_effort: xhigh
 
 # kstack has no GitHub CI; bin/check-stack runs locally as gates.lint/test.
 # pr-loop's CLEAN checks review and applicable frontend evidence; no CI verdict.
@@ -61,9 +62,4 @@ protected_branches:
 
 role_appendix_dir: null
 spec_output_dir: null
-
-# Missing/null rounds and concurrency use announced defaults, not host settings.
-wave:
-  max_review_rounds: 3  # three bounds unattended review; later rounds address fix interactions
-  review_concurrency: 1  # reviewer processes share one account quota window
-  contract_dir: null  # project-specific; refuse if shared literals need a contract
+triage_output_dir: null

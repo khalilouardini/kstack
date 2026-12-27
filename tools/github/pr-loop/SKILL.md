@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-version: 0.14.0
+version: 0.17.0
 description: Drive an independent Codex↔Claude review/fix loop on one PR to CLEAN, BLOCKED, or ROUNDS_EXHAUSTED. The implementation session keeps fixes; the other engine reviews with verified GitHub identity and head evidence. Use when asked to "run the review loop", "ping-pong this PR", or "/pr-loop <PR#>". (kstack)
 ---
 
@@ -11,51 +11,38 @@ description: Drive an independent Codex↔Claude review/fix loop on one PR to CL
 One open PR needs review rounds driven to a stop condition without a human in
 the seat: review → fix → reply → re-review, until the PR is clean, a
 disagreement blocks it, or the round budget runs out. Invoke as
-`/pr-loop <PR#> [--max-rounds N] [--merge] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast] [--ci-wait MIN] [--defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N] [--accept-graph-update <PR#>]... [--local-graph]`. Not for reviewing a
+`/pr-loop <PR#> [--max-rounds N] [--merge | --orchestrated <journal-path>] [--any-author] [--implementation-engine codex|claude] [--model M] [--effort E] [--fast | --no-fast] [--ci-wait MIN] [--defer-ci | --no-defer-ci] [--review-slots N] [--slot-wait SEC] [--test-slots N]`. Not for reviewing a
 human-authored PR, not for deciding contested design questions, and not for
 approving — see "What this skill is NOT for".
 
-## Graph publication admission
+Codex reviewers use Fast mode by default. Use `--no-fast` to use the host's
+configured service tier. Repositories with `ci.defer` configured defer CI by
+default. Use `--no-defer-ci` for ordinary CI when the PR has no deferred CI
+hold or same-head state. `--fast` and `--defer-ci` remain explicit requests.
 
-For Linear-linked implementation, follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root before implementer edits or merge work. Validate repeatable
---accept-graph-update PR values from this invocation and forward them explicitly
-into each review-comments/land invocation; those skills recheck candidate and
-closure eligibility. Unrelated project coverage gaps do not block mapped PR work.
-A missing maintenance unit may use bounded local reconciliation; carry the main
-SHA, full live evidence and exact delta into each implementation round and PR.
-Scope/dependency/release/human-gate changes require reviewed publication; unknown
-selected evidence blocks fixes. Read-only review remains allowed. Existing review
-and merge requirements hold; a graph-only repair uses the shared exception.
+## Parent-controlled checkpoints
 
-When invoked inside a wave, retain its explicit Run A candidate baseline.
-Refresh admission at the start of every review round and before implementer
-writes, including when main has not changed: Linear and human evidence can move
-independently. Compare the saved semantic digest pair when present, otherwise
-the original pair; a repair published on main uses its saved own-closure pair.
-Unrelated main movement permits continuing after ancestry, clean merge and
-unchanged-condition checks. Publication of the accepted graph on main removes
-that track's obsolete pending flag from composed commands. A new unreviewed
-pending head, real conflict or changed conditions stops the affected PR.
+Only for `--orchestrated <journal-path>`, read
+[review and CI](../../linear/orchestrate/references/review.md) first. Require
+the verified `/next` child and its live parent, issue, repository and worktree.
+Send the PR binding immediately. Reject `--merge` and `--no-defer-ci`. For
+`ci.checks: all` or `required`, require `ci.defer`, its workflow protocol and a
+verified `quiet` hold before paid review. With verified `ci.checks: none`, omit
+hold operations. Keep every preflight and local gate. Return verified findings
+to the parent at step 3 before fixing, stopping on a repeat, or releasing CI.
+The parent's decision for this review and head controls the next action. Yield
+to it on caps, disagreements and gate failures. Do not request a human rerun.
 
-Head observations are per round. The loop's own verified fix commits advance
-its expected head only after gates and a successful pre-push guard; they are
-not foreign drift. Unexpected external commits still require reconciliation.
-Never rerun implementation merely to retry a review/CI result; recover the
-existing PR and apply the normal same-head review marker/CI skip-check. Report
-the final PR head and gate evidence so the wave can verify final seams. These
-context checks are prompt-level and do not remove any local/remote head guard.
+Only this mode can resume a ledger hit with a documented corrective action.
+Re-enter with the same journal on every resume. The parent counts distinct
+reviewed heads across resumes. Every P0 or P1 requires a fix and a fresh
+independent review, even after a cap. From Round 2 onward, if no P0/P1
+remains, the parent immediately arbitrates any P2/P3 findings.
 
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
+For a parent decision of `ACCEPTED_WITH_FOLLOWUPS`, run step 3a only after
+the parent explicitly adjudicates each nonblocking finding and authorizes
+release. Report that separate verdict once all gates pass. Never call it
+`CLEAN`. Only the parent merges.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -96,11 +83,12 @@ JSON object when it does: those logins replace the block, and the final report s
   CI nobody read. `required` on a base branch that requires nothing never turns
   green — gh reports `no required checks reported` and the gate times out — so
   such a repo sets `all`.
-- **`ci.defer`** — required only with `--defer-ci`: the `ci:hold` label and
-  opted-in workflow filenames/path filters. Read
+- **`ci.defer`** — a non-null block enables deferred CI by default. It specifies
+  the `ci:hold` label and opted-in workflow filenames and path filters. Read
   [references/deferred-ci.md](references/deferred-ci.md) for setup, durable state,
-  hold/release commands and run verification. Missing config or `ci.checks: none`
-  refuses this mode; ordinary invocations do not require this optional block.
+  hold/release commands and run verification. A missing or null block defaults
+  to ordinary CI. Explicit `--defer-ci` requires the block, and deferred CI
+  requires `ci.checks: required` or `all`.
 - **`review_gate.skill_path`** — the project's "prove the bug" review skill,
   and **`review_gate.scope`**, the diff paths that trigger it. Non-null → the
   reviewer round is expected to run it over matching diffs, and preflight
@@ -110,20 +98,18 @@ JSON object when it does: those logins replace the block, and the final report s
   (`review_gate.skill_path: null`) — rounds ran with the generic reviewer
   only."* Do not substitute a guessed skill.
 
-- **`review_model.slug`, `review_model.effort`,
+- **`review_model.slug`, `review_model.followup_slug`, `review_model.effort`,
   `review_model.escalated_slug`, `review_model.escalate_above_lines`,
   `review_model.escalate_above_files`, `review_model.escalate_paths`, and
   `review_model.escalated_effort`** —
-  which model runs the reviewer round and at what reasoning effort. This is the
-  model the review agent runs on, not the account it posts under
-  (`identities.reviewer`). **The one block that defaults instead of refusing**
-  (CONVENTIONS.md §2): missing or null → `gpt-6.2-sol` at `high`. On the first
-  review of a PR, configured risk triggers select `gpt-6.2-astra` at `high`;
-  the raw-size triggers default to disabled, and `escalate_paths` defaults to
-  empty. Subsequent heads use the base lane. Use `--model gpt-6-luna
-  --effort high` for a lower-cost pass, or explicitly pin Astra when another
-  deep review is warranted. The default is never silent — the per-round
-  resolution and final report both state the resolved pair and its source.
+  select the Codex reviewer model and reasoning effort (CONVENTIONS.md §2).
+  The first review defaults to `gpt-6.3-astra` at `high`. A configured risk
+  trigger selects the escalated pair, by default `gpt-6.3-astra` at `xhigh`.
+  Size triggers default to disabled and `escalate_paths` defaults to empty.
+  Follow-ups use `followup_slug` and the ordinary `effort`. If `followup_slug`
+  is missing or null, use an explicit `slug` or fall back to `gpt-6.2-sol`.
+  Use `--model gpt-6-luna --effort high` for a lower-cost pass. State the
+  resolved pair and its source in each round and the final report.
 
 Missing `.agents/stack.yml` altogether → refuse and name the file.
 
@@ -187,7 +173,7 @@ python3 "$STACK_ROOT/tools/github/pr-loop/bin/require-controller-host" \
 An unknown, ambiguous, or mismatched host blocks. Do not use a route field as
 the host claim; no whole-loop delegation or fallback self-review.
 
-## Resource permits for wave execution
+## Review and test permits
 
 `--review-slots N` bounds paid reviewer processes, not the whole review/fix/CI
 loop. Validate a positive integer and pass `--review-slots N` to **every**
@@ -201,9 +187,7 @@ it never reduces the reviewer's 1800-second process timeout. If the helper
 returns `SLOT_WAIT_TIMEOUT` with exit 75, no paid review started: stop with a
 retryable queue-wait report: `verdict: BLOCKED`,
 `block_reason_code: SLOT_WAIT_TIMEOUT`, and the paid round count unchanged.
-This code is distinct from review findings and gate failures in wave's
-`REVIEW_RESULT` and final track review record. A later invocation
-rechecks the current head and route before attempting the round again.
+A later invocation rechecks the current head and route before attempting the round again.
 
 `--test-slots N` bounds expensive local gates. For each lint/test/build command,
 run the configured command through `core/land/bin/with-slot --group local-tests
@@ -228,15 +212,55 @@ inspection or ask the user repeatedly to save a trust entry. A concrete denied
 required operation still blocks; never change trust or bypass permissions for it.
 
 ```bash
-MAX_ROUNDS=5; N=0                                        # --max-rounds overrides MAX_ROUNDS
-                                                         # N counts rounds in THIS invocation only —
-                                                         # see "Resuming after ROUNDS_EXHAUSTED"
+MAX_ROUNDS=2
+N=0
+ROUND_OVERRIDE="<--max-rounds value, or empty>"
+if [ -n "$ROUND_OVERRIDE" ]; then
+  MAX_ROUNDS="$ROUND_OVERRIDE"
+fi
+if ! [[ "$MAX_ROUNDS" =~ ^[0-9]+$ ]] || ! [ "$MAX_ROUNDS" -gt 0 ]; then
+  echo 'BLOCKED: --max-rounds requires a positive integer' >&2
+  exit 2
+fi
+printf 'Review cap for this invocation: %s rounds\n' "$MAX_ROUNDS"
 # REVIEWER and IMPLEMENTER were read from pinned route.json above.
 CI_CHECKS="<ci.checks>"                                  # required | all | none
 CI_WAIT_MIN=30                                           # --ci-wait overrides: minutes step 3a
                                                          # waits for pending checks
-DEFER_CI="<true iff --defer-ci was passed; otherwise false>"
+CI_DEFER_CONFIGURED="<true iff ci.defer is present and non-null; otherwise false>"
+```
 
+Set `FAST_MODE` and `DEFER_CI_MODE` to `on` for their positive flags, `off` for
+their negative flags, or `auto` when neither form is passed. Reject supplying
+both forms of either option. Resolve the modes using the pinned reviewer
+engine before preparing the deferred CI hold or launching a review:
+
+```bash
+DEFER_CI=false
+if [ "$DEFER_CI_MODE" = on ] || { [ "$DEFER_CI_MODE" = auto ] && [ "$CI_DEFER_CONFIGURED" = true ]; }; then
+  if [ "$CI_DEFER_CONFIGURED" != true ]; then
+    echo 'BLOCKED: --defer-ci requires ci.defer' >&2
+    exit 2
+  fi
+  if [ "$CI_CHECKS" != required ] && [ "$CI_CHECKS" != all ]; then
+    echo 'BLOCKED: deferred CI requires ci.checks: required or all' >&2
+    exit 2
+  fi
+  DEFER_CI=true
+fi
+
+REVIEW_ARGS=()
+if [ "$REVIEWER_ENGINE" = codex ] && [ "$FAST_MODE" != off ]; then
+  REVIEW_ARGS=(--fast)
+elif [ "$FAST_MODE" = on ]; then
+  echo 'BLOCKED: --fast is Codex-only' >&2
+  exit 2
+fi
+```
+
+Continue preflight with the resolved modes:
+
+```bash
 REVIEWER_TOKEN=$(gh auth token --hostname github.com --user "$REVIEWER")
 IMPLEMENTER_TOKEN=$(gh auth token --hostname github.com --user "$IMPLEMENTER")
 test "$(GH_TOKEN="$MAINTAINER_TOKEN" gh api user --jq .login)" = "$MAINTAINER"
@@ -255,9 +279,6 @@ touch "$LEDGER"
 
 # Shared invocation flags and Claude defaults. Explicit model/effort flags pin
 # their slots for every round, regardless of the resolved reviewer engine.
-FAST="<true iff --fast was passed; otherwise false>"
-REVIEW_ARGS=()
-if [ "$FAST" = true ]; then REVIEW_ARGS=(--fast); fi
 PINNED_MODEL="<--model value, if passed>"
 PINNED_EFFORT="<--effort value, if passed>"
 MODEL_PINNED="<true iff --model was passed>"
@@ -265,13 +286,13 @@ EFFORT_PINNED="<true iff --effort was passed>"
 CLAUDE_BASE_MODEL="<claude_review_model.slug, or sonnet>"
 CLAUDE_BASE_EFFORT="<claude_review_model.effort, or high>"
 
-# Codex reviewers only: resolve this routing again before each paid review,
-# because the first-review exception expires after round 1. Precedence per
-# slot: invocation flag > first-review escalation > base config > default.
-BASE_MODEL="<review_model.slug, or gpt-6.2-sol>"
-BASE_EFFORT="<review_model.effort, or high>"
-ESCALATED_MODEL="<review_model.escalated_slug, or gpt-6.2-astra>"
-ESCALATED_EFFORT="<review_model.escalated_effort, or high>"
+# Keep missing/null values empty until step 2 so a configured slug can also
+# serve as the follow-up model for projects without a followup_slug.
+BASE_MODEL="<review_model.slug, or empty>"
+FOLLOWUP_MODEL="<review_model.followup_slug, or empty>"
+BASE_EFFORT="<review_model.effort, or empty>"
+ESCALATED_MODEL="<review_model.escalated_slug, or empty>"
+ESCALATED_EFFORT="<review_model.escalated_effort, or empty>"
 ESCALATE_ABOVE="<review_model.escalate_above_lines, or empty>"
 ESCALATE_FILES="<review_model.escalate_above_files, or empty>"
 # Unquoted, the shell expands each glob against this checkout before any changed
@@ -297,8 +318,7 @@ GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json number,state,isDraft,headRe
 
 Require state OPEN and the CLI, canonical skill and verified credentials named
 by the route. Missing dependencies or permissions return BLOCKED. Claude uses
-the shared pins and Claude defaults above; skip the Codex-only routing values.
---fast is Codex-only.
+the shared pins and Claude defaults above.
 
 The shared resolver enforces authorship independently of engine choice.
 Maintainer-opened PRs with Codex/Claude commit attribution are eligible; mixed
@@ -400,21 +420,32 @@ paths.
 Launch and verify each independent reviewer through `bin/run-review` as specified
 in the shared routing contract. It inherits host permissions, captures reports,
 and verifies submitted GitHub evidence. Permission or authentication failures
-block; never change host policy to make a review succeed. Codex --fast retains
-the service-tier/feature settings, only when explicitly requested.
+block; never change host policy to make a review succeed.
 
-## Deferred CI — opt-in, after preflight
+## Deferred CI after preflight
 
 Before any round, inspect PR labels and
 `$STATE_DIR/$OWNER-$REPO-$PR.ci-hold.json`. A `ci:hold` label or saved deferred
-state at the current head requires `--defer-ci`; otherwise stop with the resume
-command. Never let held/skipped checks satisfy the ordinary CI gate.
+state at the current head requires deferred CI. If `DEFER_CI=false`, stop with
+`/pr-loop <PR#> --defer-ci` as the resume command. Never let held/skipped checks
+satisfy the ordinary CI gate.
 
-With `--defer-ci`, read [references/deferred-ci.md](references/deferred-ci.md) and
-follow its controller setup after every ordinary preflight/binding check passes.
-Acquire the hold once at each freshly bound round head, before any paid
-review. Stop on helper failure. Local gates and review routing remain in force.
-Without a hold or matching saved state, the default loop is unchanged.
+When `DEFER_CI=true`, read [references/deferred-ci.md](references/deferred-ci.md)
+and follow its controller setup after every ordinary preflight/binding check
+passes. Acquire the hold once at each freshly bound round head, before any
+paid review. Stop on helper failure. Local gates and review routing remain in
+force.
+
+A default hold needs an applicable workflow. Only when `DEFER_CI_MODE=auto`,
+the loop is standalone, and the inspection above found neither a `ci:hold`
+label nor saved state at the current head, run the reference's `applies`
+command at the bound head before the first `hold`. `CI_DEFER_NOT_APPLICABLE`
+means no hold can apply, because no configured workflow's `paths` match this PR
+or its head is a fork: set `DEFER_CI=false` for this invocation, use the
+ordinary CI gate and quote the result's `reason` in the report.
+`CI_DEFER_APPLIES` keeps the hold. A nonzero result blocks. Explicit
+`--defer-ci` and `--orchestrated` runs skip this check, so `hold` still refuses
+a PR that no deferred workflow covers.
 
 ## Local status for Triage Watch
 
@@ -423,13 +454,13 @@ After preflight, initialize this once in the persistent controller shell:
 ```bash
 WATCH_RUN=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
 watch_stage() {
+  local -a WATCH_DEFER=()
+  if [ "$DEFER_CI" = true ]; then WATCH_DEFER=(--defer-ci); fi
   python3 "$STACK_ROOT/tools/github/pr-loop/lib/loop_status.py" \
     --repo "$OWNER_REPO" --pr "$PR" --run "$WATCH_RUN" --controller "$$" \
     --head "$HEAD" --round "${2:-$N}" --max-rounds "$MAX_ROUNDS" --stage "$1" \
     "${WATCH_DEFER[@]}" || true
 }
-WATCH_DEFER=()
-if [ "$DEFER_CI" = true ]; then WATCH_DEFER=(--defer-ci); fi
 ```
 
 Once step 1 verifies the bound head, call `watch_stage binding`. Pass
@@ -444,28 +475,37 @@ unavailable local status record never changes a review, CI, or merge decision.
 
 ## The round
 
-Repeat until an exit gate fires. Default cap: **5 rounds** (`--max-rounds`
-overrides). The cap counts rounds in *this* invocation — `--max-rounds N` means
-"N more rounds", never "N rounds in total across every run against this PR". The
-durable bound on repeated invocations is the ledger in step 5, not `N`.
+Announce the cap before starting. The default is **2 rounds** per invocation.
+Use `--max-rounds N` to override it, for example `--max-rounds 3` for a high-risk
+engine change. Each invocation gets its own budget. The ledger in step 5
+persists across invocations.
 
-**1. Skip-check (and round bound).** Increment N and enforce MAX_ROUNDS before any paid
-review. Assign `HEAD` from the current remote head and recompute route.json from complete
-commit evidence. A foreign head requires reconciliation; the loop's own guarded
-fix head becomes the next expected head. Preserve existing graph admission.
+**1. Skip-check (and round bound).** Enforce `MAX_ROUNDS` at the start of the
+loop, before any paid review. Assign `HEAD` from the current remote head and
+recompute route.json from complete commit evidence. Reconcile any unexpected
+head change. The loop's own guarded fix head becomes the next expected head.
+Reuse the existing PR for review or CI retries.
 
 ```bash
-N=$((N+1)); test "$N" -le "$MAX_ROUNDS"  # false ⇒ ROUNDS_EXHAUSTED
+if [ "$N" -ge "$MAX_ROUNDS" ]; then
+  echo ROUNDS_EXHAUSTED
+  break
+fi
+N=$((N+1))
 HEAD=$(GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json headRefOid --jq .headRefOid)
 ```
 
 After recomputing route.json with the shared resolver, require
 `test "$HEAD" = "$(route_field head)"` before skipping or launching a review.
-With `--defer-ci`, run the reference's `hold` command at this head before the
+When `DEFER_CI=true`, run the reference's `hold` command at this head before the
 review skip-check/paid launch. A same-head `CI_RELEASED` result resumes CI without
-starting a new release or another paid review.
+starting a new release or another paid review. `CI_DEFER_NOT_APPLICABLE` means a
+fix removed the last path a deferred workflow covers and the helper removed this
+controller's own label: a default standalone loop sets `DEFER_CI=false` and
+continues with the ordinary CI gate; an explicit `--defer-ci` or `--orchestrated`
+run stops as `BLOCKED`, quoting the `reason`.
 
-Read all submitted reviews with --paginate --slurp. For Codex model escalation,
+Read all submitted reviews with --paginate --slurp. For Codex model selection,
 PRIOR_REVIEW_COUNT counts only submitted reviews by the resolved reviewer with
 that engine's exact marker and matching commit_id; never comments or another
 account's text. `bin/run-review` performs the exact-head skip-check and returns
@@ -473,20 +513,18 @@ verified evidence without another paid review if one exists. No CLI prose or
 bare marker can satisfy the gate.
 
 **2. Review.** For a Claude reviewer, bind the exact pair that `bin/run-review`
-receives, rejecting Codex-only `--fast`:
+receives:
 
 ```bash
 if [ "$REVIEWER_ENGINE" = claude ]; then
-  if [ "$FAST" = true ]; then echo 'BLOCKED: --fast is Codex-only' >&2; exit 2; fi
   MODEL="$CLAUDE_BASE_MODEL"; EFFORT="$CLAUDE_BASE_EFFORT"
   if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
   if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
 fi
 ```
 
-For a Codex reviewer only, resolve the model immediately before a paid round,
-not once in preflight. The previous round may have posted the first kstack
-review marker, after which an automatic Astra escalation must expire:
+For a Codex reviewer, resolve the model again before each paid round.
+A previous invocation may already have submitted the first review.
 
 ```bash
 # Count only submitted reviews with this account's Codex marker bound to the
@@ -502,12 +540,16 @@ sort -u "$SCRATCH/changed-paths-raw.txt" > "$SCRATCH/changed-paths.txt"
 FILE_COUNT=$(wc -l < "$SCRATCH/changed-paths.txt" | tr -d ' ')
 MATCHED_PATH=$(python3 "$STACK_ROOT/tools/github/pr-loop/bin/first-matching-path" \
   --paths "$SCRATCH/changed-paths.txt" -- "${ESCALATE_PATHS[@]}") || exit 2
-MODEL="$BASE_MODEL"; EFFORT="$BASE_EFFORT"
-if [ "$PRIOR_REVIEW_COUNT" -eq 0 ] && \
-  { { [ -n "$ESCALATE_ABOVE" ] && [ "$SIZE" -gt "$ESCALATE_ABOVE" ]; } \
-    || { [ -n "$ESCALATE_FILES" ] && [ "$FILE_COUNT" -gt "$ESCALATE_FILES" ]; } \
-    || [ -n "$MATCHED_PATH" ]; }; then
-  MODEL="$ESCALATED_MODEL"; EFFORT="$ESCALATED_EFFORT"
+EFFORT="${BASE_EFFORT:-high}"
+if [ "$PRIOR_REVIEW_COUNT" -gt 0 ]; then
+  MODEL="${FOLLOWUP_MODEL:-${BASE_MODEL:-gpt-6.2-sol}}"
+elif { [ -n "$ESCALATE_ABOVE" ] && [ "$SIZE" -gt "$ESCALATE_ABOVE" ]; } \
+  || { [ -n "$ESCALATE_FILES" ] && [ "$FILE_COUNT" -gt "$ESCALATE_FILES" ]; } \
+  || [ -n "$MATCHED_PATH" ]; then
+  MODEL="${ESCALATED_MODEL:-gpt-6.3-astra}"
+  EFFORT="${ESCALATED_EFFORT:-xhigh}"
+else
+  MODEL="${BASE_MODEL:-gpt-6.3-astra}"
 fi
 if [ "$MODEL_PINNED" = true ]; then MODEL="$PINNED_MODEL"; fi
 if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
@@ -515,13 +557,11 @@ if [ "$EFFORT_PINNED" = true ]; then EFFORT="$PINNED_EFFORT"; fi
 
 `bin/first-matching-path` applies Python `fnmatch` (`CONVENTIONS.md` §2), not
 substring or regex matching, so `*` also crosses `/` and bash and zsh get the same
-answer. It prints the first matching path for the routing report. A failed prior-review
-count or an unreadable path list exits 2, which blocks the round: an empty count selects
-the base model under bash and counts as a first review under zsh. Size thresholds are raw GitHub counts if a project opts
-in; generated files and fixtures are not filtered from those optional counts.
-On a follow-up head, even a high-risk path uses the base model unless the
-invocation explicitly pins `--model gpt-6.2-astra`. This prevents an automatic
-Astra charge for each small fix while allowing a deliberate deep re-review.
+answer. It prints the first matching path for the routing report. A failed
+prior-review count or an unreadable path list exits 2 and blocks the round.
+Optional size thresholds count all files, including generated files and fixtures.
+Risk triggers apply only to the first review. To request Astra on every round,
+pass `--model gpt-6.3-astra`. Pin effort separately with `--effort`.
 
 For Claude, skip the Codex escalation block entirely. Run `bin/run-review`
 with the selected model/effort and inspect its JSON and exit status. Pass an
@@ -536,7 +576,8 @@ at the same head reads it through step 1 with no new paid review.
 
 **3. Read the findings.** Use the helper's verified review ID/head and structured
 findings (summary plus inline). Missing/malformed evidence is BLOCKED. Apply
-the durable ledger below before responding. Classify:
+the durable ledger below before responding. In orchestrated mode pause here
+for the parent checkpoint above. Otherwise classify:
 
 - any `P0`/`P1`/`P2` → there is work to do, continue to step 4.
 - only `P3`, or `No findings.` → run the frontend evidence gate and CI gate
@@ -544,8 +585,8 @@ the durable ledger below before responding. Classify:
   another paid round**; leave those threads open for the human.
 
 **Frontend evidence gate — before any `CLEAN` (prompt-level).** For UI changes,
-follow the physical stack root's `ORCHESTRATION.md` **Frontend review evidence**
-contract. Read the ticket/PR's visual eval, including on recovered PRs or a
+follow the [frontend review evidence contract](../../../docs/frontend-review-evidence.md).
+Read the ticket/PR's visual eval, including on recovered PRs or a
 same-head review skip. Confirm that the localhost demo and/or screenshots are
 linked, correspond to the reviewed behavior/revision and have been checked
 against the visible criteria; retain the review/verification observation.
@@ -555,12 +596,13 @@ and CI is green. A denied optional browser probe stays a limitation, never a
 request to bypass host restrictions. Refresh affected visuals after UI fixes;
 do not launch another paid review merely to retry unchanged missing evidence.
 
-**3a. CI gate — before any `CLEAN`.** A finding-free review alone is not
+**3a. CI gate — before any `CLEAN`.** In orchestrated mode require the parent's
+current-head RELEASE first, even for zero findings. A finding-free review alone is not
 `CLEAN`. The implementer's pre-push gate is `<gates.test>`, which a project may scope to
 the tests a branch changed, so the full suite's verdict lives in CI. Read the
 checks on the reviewed head, waiting for pending ones.
 
-With `--defer-ci`, first follow the reference's **Review clear — step 3a**:
+When `DEFER_CI=true`, first follow the reference's **Review clear — step 3a**:
 release the hold only now, then poll the pinned release runs to `CI_GREEN`.
 Require their jobs to have actually executed successfully; skipped held runs
 cannot pass. Share one `--ci-wait` deadline with the ordinary gate below by
@@ -603,7 +645,7 @@ NOW=$(GH_TOKEN="$MAINTAINER_TOKEN" gh pr view "$PR" --json headRefOid --jq .head
 
 | `CI` | Verdict |
 |---|---|
-| `green` | `CLEAN` only with the frontend evidence gate satisfied when applicable and the released-run gate green when `--defer-ci` applies. Ordinary skipped checks follow GitHub semantics; held/skipped runs never satisfy deferred CI. |
+| `green` | `CLEAN` only with the frontend evidence gate satisfied when applicable and the released-run gate green when `DEFER_CI=true`. Ordinary skipped checks follow GitHub semantics; held/skipped runs never satisfy deferred CI. |
 | `skipped` | `CLEAN` (`ci.checks: none`) only with the frontend evidence gate satisfied when applicable; the report says no CI gate ran. |
 | `red` | `BLOCKED`, naming each `fail`/`cancel` check from `ci.tsv`. No implementer pass: a red check is not a review finding, and this loop's fixes answer findings. |
 | `timeout` | `BLOCKED`, naming the checks still `pending`. An empty `ci.tsv` means GitHub reported no matching checks — quote `ci.err`. `no required checks reported` is a `ci.checks` setting for the human to fix, not something to wait out. |
@@ -617,8 +659,8 @@ instead of passing.
 
 **4. Implement and reply.** Re-run the branch-binding block first — the head moved if the
 previous round pushed — and the pre-push guard immediately before the push,
-which is a different check. Pass any explicitly supplied --accept-graph-update
-flags to the implementer; never infer them from prior rounds. Forward the pinned route and explicit --implementation-engine/--any-author too.
+which is a different check. Forward the pinned route and any explicit
+`--implementation-engine` and `--any-author` options to the implementer.
 The current implementation session performs the fixes; the reviewer never does.
 Then: read
 `../review-comments/SKILL.md` and follow it top to bottom, **skipping the section "The confirm gate
@@ -665,7 +707,7 @@ the one place the collision survives, and it is the conservative direction. The
 variable is not `FPATH`, because zsh sets that to its function search path, and a
 path-less finding would key on that value instead of `-`.
 
-A hit means the reviewer and you disagree: exit `BLOCKED` with both positions quoted,
+Outside the parent-controlled exception above, a ledger hit means disagreement. Exit `BLOCKED` with both positions quoted,
 and do not argue across another round. A miss means it is new; after the
 implementer pass in step 4 lands, record it:
 
@@ -701,7 +743,8 @@ not make it.
 
 ## Exit gates
 
-Report one of these, always with the round count and what it cost:
+Report the round count and cost. Standalone runs use the following verdicts.
+For `--orchestrated`, apply the parent-controlled checkpoints above.
 
 | Verdict | Condition | What you do |
 |---|---|---|
@@ -709,15 +752,16 @@ Report one of these, always with the round count and what it cost:
 | `BLOCKED` | repeat finding, failing gate, missing/stale/unverified required frontend evidence, red or timed-out CI at a finding-free head, or a design-pushback finding you should not decide alone | stop, summarize the disagreement, ask nothing — the human reads it later |
 | `ROUNDS_EXHAUSTED` | hit `--max-rounds` | stop; list the still-open findings |
 
-Design pushback ("this approach is wrong") is **always** `BLOCKED`, never
+In standalone mode design pushback ("this approach is wrong") is **always** `BLOCKED`, never
 something you concede to in an unattended round. That call is the user's.
 
 Every verdict report also carries the review-model routing for **each paid
 round** — model, effort, fired risk trigger (if any), whether this was the
-first review, the source of each slot, and whether `--fast` was requested —
-for example: *"round 1: gpt-6.2-astra / high (first review; stack.yml path
-trigger: bin/install); round 2: gpt-6.2-sol / high (follow-up); fast requested:
-no"*.
+first review, the source of each slot, and whether the loop passed `--fast`
+to the reviewer. For example, *"Round 1 used gpt-6.3-astra / xhigh from
+stack.yml because bin/install matched on the first review. Round 2 used
+gpt-6.2-sol / high from followup_slug and effort in stack.yml.
+The loop enabled Fast mode in both rounds."*
 Without it the escalation is invisible and the next reader cannot tell a cheap
 round from an expensive one.
 
@@ -726,35 +770,25 @@ provenance source, final reviewed SHA and submitted review URL/ID, plus the `--a
 and — when `review_gate.skill_path` is null — the one-line statement that rounds
 ran without a project review gate.
 
-A `CLEAN` or CI `BLOCKED` report also carries the step 3a result: `ci.checks`,
+For `ACCEPTED_WITH_FOLLOWUPS`, include the parent's finding dispositions and
+verified follow-up links. Every run that reached step 3a also reports `ci.checks`,
 the minutes waited, and each check's bucket at `$HEAD`. With `ci.checks: none`
-it carries, plainly: *"no CI gate configured (`ci.checks: none`) — `CLEAN`
-reflects review findings and required frontend evidence, without a CI verdict."*
+state explicitly that the result covers review and required frontend evidence
+without a CI verdict.
 
-With `--defer-ci`, every verdict also states whether CI is held or released and
-names its durable state path. A release result includes verified run IDs/URLs
-and executed job names. A stop before release leaves the label in place and
-gives `/pr-loop <PR#> --defer-ci` as the resume command; no exit trap removes it.
+When `DEFER_CI=true`, every verdict also states the hold or release status
+and names its durable state path. A release result includes verified run IDs/URLs
+and executed job names. A stop before release leaves the label in place. Resume
+standalone runs with `/pr-loop <PR#> --defer-ci`. Orchestrated runs return to
+the parent and preserve `--orchestrated <journal-path>`.
 
 ## Resuming after `ROUNDS_EXHAUSTED`
 
-Re-invoking `/pr-loop <PR#>` **continues from the current head — it does not
-restart the review from round 1**, and it never re-pays for a review of code
-already reviewed. What it does *not* usually do is skip the reviewer call, and the
-reason is the round ordering:
-
-**The cap fires at the top of a round, not before the implementer.** Step 1
-increments `N` and tests it, so `ROUNDS_EXHAUSTED` is raised at the *start* of
-the round that would exceed the cap — after the previous round already ran to
-completion. That previous round answered its `P0`–`P2` findings in step 4 and,
-where a fix was warranted, pushed. So the usual exhausted state is **a new head
-that has never been reviewed**, and the rerun correctly buys exactly one fresh
-review for it. A round with no `P0`–`P2` finding would have exited `CLEAN`
-instead, and a repeat or a failed gate would have exited `BLOCKED`.
-
-That is still a resume rather than a restart, but the thing being resumed is the
-*work*, not the review: the earlier rounds' fixes are pushed, their findings are
-recorded in the ledger, and only the unreviewed delta is paid for.
+A standalone rerun continues from the current head. Step 1 checks the cap
+before incrementing `N`, so the previous round has already answered its
+findings, recorded replies in the ledger and pushed any warranted fix.
+The usual exhausted state is **a new head that has never been reviewed**.
+Rerunning buys a fresh review of that head.
 
 - **The head-SHA marker (step 1) skips the reviewer call only when the head has not
   moved *and* preflight passes.** That second condition rules out most of the
@@ -808,7 +842,7 @@ default.
 ## Running it unattended
 
 The loop is synchronous and self-terminating; it does not need an outer polling
-loop. Use one only to *poll for new human comments* on an already-clean PR, and
+loop. The orchestrating parent monitors its own batch independently. In standalone mode use one only to *poll for new human comments* on an already-clean PR, and
 give it a long interval (20 min+) — a short one burns tokens re-reading an
 unchanged PR.
 

@@ -1,6 +1,6 @@
 ---
 name: review-claude-pr
-version: 0.8.1
+version: 0.9.0
 description: Review an open agent-built PR (Codex- or Claude-attributed, including maintainer-opened PRs) and immediately post prioritized P0–P3 findings as the configured reviewer account (Codex by default). Review-only — never edits, commits, pushes, approves, or resolves. Use when asked to "review the bot's PR", "review this PR as Codex", "review PR #N", or "/review-claude-pr [PR# | URL]". (kstack)
 ---
 
@@ -15,18 +15,6 @@ ladder below. This is the reviewer half of the review loop: it finds and posts
 defects, and never answers, fixes, or resolves them — that is
 `tools/github/review-comments`, and the unattended pairing of the two is
 `tools/github/pr-loop`.
-
-## Graph eligibility evidence in review
-
-For Linear-linked PRs, read the canonical
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Review the selected units and relevant dependency closure, including
-any local reconciliation record's main SHA, live evidence and exact delta.
-Missing unrelated tickets are coverage warnings, never a reason to withhold
-read-only review. Flag missing selected evidence, scope expansion, changed
-prerequisites, acceptance/release criteria or human gates without reviewed
-publication as findings. Review-only authorization does not permit graph or
-implementation edits, and structural admission does not grant human approval.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -241,11 +229,19 @@ path, and is something the author would likely fix. Do not flag intentional
 behavior changes, pre-existing defects, broad architectural preferences, or
 formatting/style nits.
 
+**Governance and paperwork.** Never raise blocking `P0`–`P2` findings for
+harness paperwork, missing scope-doc or roadmap cross-references, or
+tracker-status wording. The only exception is a PR that itself modifies a
+governance or validator script or a contract schema. In that case, demonstrate
+a concrete defect in the changed behavior before assigning a priority.
+Mention a genuine documentation or process observation once, only under
+non-blocking `Questions`, without a priority or inline comment.
+
 ### Frontend review evidence
 
-For UI changes, read the physical stack root's `ORCHESTRATION.md`
-**Frontend review evidence** contract and the ticket/PR's visual eval. Inspect
-supplied localhost demo instructions/observations and/or screenshots against
+For UI changes, read the [frontend review evidence contract](../../../docs/frontend-review-evidence.md)
+and the ticket/PR's visual eval. Inspect supplied localhost demo instructions,
+observations and screenshots against
 changed routes, states, viewports and visible pass criteria at the reviewed
 revision. Record the links/revision and what was inspected in the assessment.
 Tests and CI alone cannot establish this evidence. Missing, inaccessible, stale
@@ -343,7 +339,7 @@ Priority meanings:
 - `P2`: ordinary defect that should be fixed before merge.
 - `P3`: low-impact but concrete improvement or recommendation.
 
-Keep non-blocking questions in a final `Questions` section after all findings.
+Put any non-blocking questions under `### Questions` after the assessment and before the marker.
 Mention material test gaps or residual risks in the review summary, but never
 inflate a test gap into a defect without a demonstrated failure mode.
 
@@ -372,6 +368,16 @@ One concise assessment, followed by material test gaps or residual risks.
 
 <!-- <REVIEW_MARKER> head:<full-head-sha> -->
 ```
+
+End each numbered finding at the closing backtick. When the cited file or line is
+deleted by the PR, append exactly ` (deleted line)` after that backtick, for a
+single line or a range:
+
+```markdown
+3. **[P2] Short title** — `path/to/removed.py:2` (deleted line)
+```
+
+`/pr-loop` rejects any other trailing text as a malformed finding.
 
 Omit `Findings` when there are none. For a clean review, post a `COMMENT` review
 whose assessment says `No findings.` and still includes the actual engine attribution and

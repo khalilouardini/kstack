@@ -1,6 +1,6 @@
 ---
 name: triage
-version: 0.6.0
+version: 0.7.0
 description: Score open work against scope and report PR intent, merge/CI, review-loop evidence and unresolved threads. Default PR-only; optional repeated project and label filters. Read-only proposal; never reviews, merges or closes. Use when asked to "triage the backlog", "clean up the open PRs", "which branches can we delete?", or "/triage [prs|branches|worktrees|all] [--project <name-or-ID>]... [--label <name>]...". (kstack)
 ---
 
@@ -56,9 +56,13 @@ Read `.agents/stack.yml` at the consuming repo's root (schema: kstack
   for a branch or a PR whose head branch matches one. An empty list is a valid
   declaration (this project has no protected class) — say so explicitly in the
   proposal, so the absence is visible rather than silent.
-- **`spec_output_dir`** — the proposal is written to its **parent** directory as
-  `triage-<YYYY-MM-DD>.md` (collision handling in Step 5). Missing or null →
-  **ask the user** where to write it; do not guess a docs path.
+- **`triage_output_dir`** — optional directory for the proposal. If missing or null,
+  use `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`. Substitute the
+  repo's configured `project` slug, independent of any `--project` filters.
+  If that default needs a missing or unsafe slug, report the `project` error
+  and keep the proposal in chat. An explicit override must be a nonempty
+  directory path. Resolve a relative path from the consuming repo root.
+  Use an absolute path as supplied.
 - **`identities.maintainer`, `identities.reviewer`, `identities.implementer`,
   `ci.checks`** — read for
   status interpretation using the referenced review/CI contracts. A host-local
@@ -383,8 +387,10 @@ Review needed?.
 
 ### Proposal file
 
-Write `<parent of spec_output_dir>/triage-<YYYY-MM-DD>.md` (or the supplied
-path). **Never overwrite an existing proposal.** If occupied, use
+Create the resolved `triage_output_dir` and any missing parents. Write
+`triage-<YYYY-MM-DD>.md` there. On failure, report the path and error with
+the proposal in chat. Never fall back to the working directory.
+**Never overwrite an existing proposal.** If occupied, use
 `triage-<YYYY-MM-DD>-<filter-slug>-<HHMMSS>-<unique-run-ID>.md`, with `all-prs`
 for no filter. For filtered runs, join the project/label values with `-`,
 lowercase, replace runs of characters outside `[a-z0-9-]` with `-`, collapse

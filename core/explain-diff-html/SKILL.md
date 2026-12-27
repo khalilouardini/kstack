@@ -1,6 +1,6 @@
 ---
 name: explain-diff-html
-version: 0.1.0
+version: 0.1.1
 description: Explain a code change as one self-contained offline HTML page — investigation first, semantic diagrams, a five-question quiz — then gate it with a stdlib validator that blocks remote assets, collapsed code samples, and a quiz scoreable without reading the page. Use when asked to "explain this diff", "write up this change", "onboard someone onto this PR", or "/explain-diff-html [branch | PR | commit range | paths]". (kstack)
 ---
 
@@ -124,9 +124,8 @@ What it checks:
 viewport meta, inline `onclick`. Warnings do not affect the exit code and do not
 block, but fix them unless you have a reason not to.
 
-**Fix and re-run until it exits `0`.** Do not hand-wave a failure as a false
-positive without demonstrating it: every check names the exact construct it
-found.
+**Fix and re-run until it exits `0`.** Demonstrate any false positive using
+the exact construct named by the failing check.
 
 **Enforcement is prompt-level.** Nothing forces the validator to run except this
 procedure — there is no hook. What the validator does catch, it catches

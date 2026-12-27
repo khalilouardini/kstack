@@ -40,8 +40,8 @@ cp <stack-root>/project-template/stack.yml <your-repo>/.agents/stack.yml
 ```
 
 Then fill it in. Every key is documented inline in the template; the schema is
-CONVENTIONS §2. Leaving a key `null` is a supported state — it turns off the
-skills that need it and leaves the rest working.
+CONVENTIONS §2. A required key left `null` disables the features that need it.
+Optional settings can have documented defaults.
 
 ### Which keys unlock which skills
 
@@ -50,20 +50,18 @@ skills that need it and leaves the rest working.
 | nothing — no `stack.yml` at all | `/stack`, `/careful`, `/freeze`, `/unfreeze`, `/investigate`, `/explain-diff-html`; `/summarize-change` also briefs a local branch or range, with available intent evidence. |
 | `gates.lint` + `gates.test` | `/land` (gates before commit) and `/health` (scores your own checks). Both **refuse** without them — a gate that defaults open is not a gate. |
 | `gates.test_full` | `/health --full`, and `/land`'s full-suite path. |
-| `scope_doc` | the four role contracts, `/spec`, `/triage`, and `/next` gating. Without it they ask for the path and still refuse to invent a verdict. |
+| `scope_doc` | the four role contracts, `/spec`, `/triage`, and `/next` gating. Without it, `/triage` and `/next` refuse to issue a verdict. |
 | `identities.maintainer` + `identities.reviewer` + `identities.implementer` | `/pr-loop` requires all three, resolves authorship, and assigns the opposite engine to review; Claude implementation with Codex review is the default. A host-local `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/identities.yml` replaces all three for that machine ([identity configuration](../CONVENTIONS.md#2-per-project-configuration--agentsstackyml)). |
 | `ci.checks` | `/pr-loop`'s `CLEAN` verdict: which PR checks must be green at the reviewed head (`required`, `all`, or `none`). `/pr-loop` refuses without it. |
 | `review_model` + `claude_review_model` + `review_engines` | `/pr-loop` resolves the reviewer engine and pins its model and effort. Missing settings use the documented, announced defaults in the template. |
 | `review_gate.skill_path` + `review_gate.scope` | stack review skills defer to your project's own review gate on the paths it claims. |
 | `workspace_contract` | `/dispatch-implementation`, `/linear-steward`, `/linear-feature-intake`, `/linear-roadmap-create`, `/linear-release-audit` need the tracker's status and mutation rules. Without it they refuse writes. |
 | `issue_prefix` | `/session-titles` labels by issue key, and `/next` resolves issue references. |
-| `issue_graph.config` | `/issue-graph open` and `status` use an existing local viewer; `refresh` also needs the indexed roadmap and fresh Linear reads. A saved host-local binding under `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/issue-graph.json` also works. See [the binding format](../tools/linear/issue-graph/references/binding.md). |
 | `protected_branches` | `/triage` stops proposing CLOSE on branches that carry unextracted work. |
 | `role_appendix_dir` | roles answer with your traps, factories, and component inventory instead of asking for them. |
 | `spec_output_dir` | `/spec` writes where you want instead of asking. |
-| `wave.max_review_rounds` + `wave.review_concurrency` + `wave.contract_dir` | `/wave` bounds review and stores shared contracts; rounds/concurrency have announced defaults. Published-graph waves need a contract directory for shared literals; local-graph waves retain them in the approved handoff. Claude Code executes the Workflow graph; Codex selects only. |
-| `wave.selection_limit` + `wave.execution_mode` + `wave.worker_concurrency` + `wave.test_concurrency` | Set selection capacity, opt into experimental streaming, and bound worker and local-test concurrency separately. See the template and `/wave` for defaults and pilot conditions. |
-| `pr_labels.rules` | `/pr-label-sweep` proposes labels from existing repository labels. Apply is explicit. `/sweep-schedules` can schedule the sweeps when desktop session tools and label rules are available. |
+| `triage_output_dir` | Optional. Omit or set to null to save proposals under `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`. Set a repo-relative path such as `docs/triage` to keep reports in the project. |
+| `pr_labels.rules` | `/pr-label-sweep` proposes labels from existing repository labels. Apply is explicit. |
 
 Read the table as a sequence: `gates` first (they cost one line each and unlock
 the two skills you run most), then `scope_doc`, then identities, then the rest.
@@ -72,7 +70,8 @@ For `/pr-loop`, use `ci.checks: required` when the base branch defines required
 checks, `all` when it has CI but no required checks, and `none` only when it has
 no CI. Configure local tests according to the project's own instructions;
 `CLEAN` includes the configured CI result at the reviewed head, while `none`
-is reported explicitly. This does not grant merge permission.
+is reported explicitly. The loop announces a default cap of two rounds.
+Use `--max-rounds N` to override it. This does not grant merge permission.
 
 ## 3. Create the role adapters
 
@@ -180,8 +179,7 @@ Domain-specific loops stay in this repo. If a required canonical file cannot
 be read, report the missing path instead of substituting a remembered procedure.
 ```
 
-The router is the shared routing table. This pointer picks up roadmap, wave,
-briefing, viewer, and sweep routes without maintaining a second catalog.
+The router keeps these instructions current as routes change.
 Codex can expose duplicate skill names; project precedence is the routing
 instruction above, not a promise that the host hides the stack version.
 
@@ -214,12 +212,11 @@ a domain skill. Both answers are useful; guessing is not.
 > [`../docs/MIGRATION-ogur.md`](../docs/MIGRATION-ogur.md). Read it as an
 > example of applying the rule of thumb, not as a checklist for your repo.
 
-## Optional: prepare a project orchestration map
+## Optional Linear workflows
 
-After scope and tracker setup, use `/linear-roadmap <project>` to map existing
-approved tickets. For new work, `/spec` supplies the verdict and
-`/linear-feature-intake` creates the approved records first. Prompt-only input
-can produce a draft, with no launch authorization.
+For existing tickets, `/next` checks your scope document, current Linear
+blockers and open work for overlapping files. For a new feature, use
+`/spec` for a verdict and `/linear-feature-intake` to record it.
 
 For a whole new tracker roadmap, use
 `/linear-roadmap-create <brief|spec|plan> [--team <team>] [--dry-run]`.
@@ -228,57 +225,20 @@ roadmap document. Every ticket, including documentation, decisions and release
 gates, needs a reproducible eval contract with meaningful pass criteria and
 retained evidence. Frontend tickets plan a localhost demo and/or screenshots,
 with the eval, reproduction/capture steps, visible criteria and evidence
-destination carried through mapping, implementation and PR review. Follow the
-shared stack root's `ORCHESTRATION.md` **Frontend review evidence** contract;
-missing or stale visuals remain a completion gap. The bundled checker rejects
+destination carried through implementation and PR review. Follow the
+[frontend evidence contract](../docs/frontend-review-evidence.md).
+Missing or stale visuals remain a completion gap. The bundled checker rejects
 missing frontend review contracts and incomplete eval fields; semantic
 quality and scope authority remain explicit reviews. The creator reconciles
 necessary MVP scope and ADR changes, checks duplicates and verifies saved records.
 `--dry-run` prepares the complete proposal without Linear writes. Creating the
 roadmap grants no implementation or release authorization.
 
-Keep the shared lifecycle at the installed stack's root; copy/adapt
-[`ORCHESTRATION.md`](ORCHESTRATION.md) and [`orchestration.json`](orchestration.json)
-into the consuming root and the one active `orchestration/<slug>.json`. Adapt
-[`orchestration-index.json`](orchestration-index.json) into `orchestration/index.json`;
-its source pin records adoption provenance; supported schemas and a clean installed source determine compatibility. Groups describe subunits without new sessions; one
-executable issue maps to one persistent session. `/next` reads indexed conditions
-and checks live evidence. `/wave` retains its current human plan checkpoint.
-
-Each project's Markdown graph must include all its Linear tickets on main.
-Linear-roadmap reports coverage gaps as maintenance warnings. Next/wave, dispatch,
-land and implementer review workflows verify selected work and its dependency
-closure; unrelated missing tickets do not freeze mapped candidates. At most three
-missing in-scope maintenance units may use a local reconciliation record containing
-main SHA, live issue evidence and exact delta. Scope/dependency/release/human-gate
-changes normally require reviewed publication; the explicit approved local graph
-path below validates its local source and retains the original authorizations.
-An explicit --accept-graph-update uses a validated reviewed pending graph for one
-invocation; build requires the flag again.
-Legacy graphs still need cited closure audits and reviewed mapping repairs.
-See the [canonical publication-gate contract](../tools/linear/linear-roadmap/references/publication-gate.md)
-in the physical kstack checkout for the exact reconciliation and pending-PR rules.
-
-Use `/linear-roadmap <project>` for local JSON, orchestration Markdown and scope
-updates; add `--publish` explicitly to open or update the graph PR. Updating the
-map leaves existing wave membership and approved plans intact. Revalidation uses
-each mapped track's graph/evidence closure; unrelated ticket, graph or main
-changes do not interrupt it. Changed relevant conditions stop only affected tracks
-while independent audited siblings continue. Local drafts alone grant no admission.
-
-
-For a local roadmap, explicitly pass `--local-graph`
-to wave plan and repeat it on wave build alongside --approve. This uses fresh local
-indexed/candidate admission without graph publication to GitHub or Linear. Scope,
-native blockers, dependencies, evidence and human plan/merge decisions still apply.
-Changed local index/manifest/provenance pins require a new plan; source_revision
-remains the original adoption provenance across compatible stack upgrades.
-
-The human maintainer manually publishes/links the shared team-owned Linear contract
-under the workspace rules and verifies read-back. The mapper never writes it;
-`/linear-roadmap-create` can separately publish the project roadmap document. Keep
-each pilot document with its project. Publishing a graph does not execute it;
-the persistent-session controller remains an experimental integration requirement.
+For two or three selected tickets, you can explicitly authorize the
+Claude Desktop parent to [coordinate the batch](../tools/linear/orchestrate/SKILL.md)
+through verified merges. It needs child messaging and resumption, plus
+[deferred CI](../tools/github/pr-loop/references/deferred-ci.md) for projects
+with CI. Selection and ordinary dispatch leave merge decisions with you.
 
 ## Verify, then delete the old copies
 

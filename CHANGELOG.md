@@ -2,9 +2,41 @@
 
 ## Unreleased
 
+- `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
+
+## 0.5.0
+
+- Removed five skills and the publication workflow. `/next` checks scope,
+  native Linear blockers and file overlaps directly. Roadmap creation stays.
+- `/pr-loop` announces a two-round default, adjustable with `--max-rounds`.
+  Paperwork belongs in Questions unless a changed validator, governance script
+  or contract schema has a concrete defect.
+- `/orchestrate` requires explicit authority over two or three named tickets.
+  After round two it arbitrates non-blockers and files valid P2 follow-ups.
+  P0/P1 still require fixes and fresh independent review.
+- `/triage` saves reports in per-project state unless `triage_output_dir` is set.
+
+### Earlier changes
+
+`pr-loop` 0.15.1 accepts a numbered finding whose citation ends in
+` (deleted line)`, the form reviewers use for a file or line the PR deletes.
+Any other text after the citation still blocks as a malformed finding.
+`review-claude-pr` 0.8.2 states the accepted form.
+
+Add `/weekly-report [project] [--user <identity>]` for a weekly delivery
+scorecard. Report GitHub and Linear contributions, chart merged PRs alongside
+closed issues, and show project-wide progress and eval gates against the weekly
+plan. Label reconstructed Linear progress when historical snapshots are missing.
+
 `summarize-change` 0.4.0 uses an intent paragraph, a few main-change and eval
 bullets, and a final appendix for PR metadata and detailed evidence. `--tight`
 shortens the same structure; the default adds context.
+
+`pr-loop` 0.14.1 defaults to Fast mode for Codex reviewers and deferred CI
+for repositories with `ci.defer` configured. Use `--no-fast` or `--no-defer-ci`
+to opt out for one invocation. A default standalone loop keeps ordinary CI
+when no configured deferred workflow applies to the PR or its head is a fork.
+`hold` removes its own label when a fix leaves no deferred workflow applicable.
 
 `pr-loop` 0.13.0 adds opt-in `--defer-ci`: a per-PR `ci:hold` label suppresses
 configured Actions jobs while review/fix rounds run. The controller cancels only
@@ -17,14 +49,13 @@ Consumers adopt the label/workflow protocol and optional `ci.defer` configuratio
 Require frontend tickets to plan a final localhost demo and/or screenshots in
 `/linear-roadmap-create`, with explicit classification and a linked review eval
 checked by `check-evals`. Preserve the requirement through feature intake,
-roadmap acceptance/conditions, selection, dispatch and wave prompts, PR bodies,
-review fixes, human briefings and completion audits. Recovered PRs retain the
-same evidence check. Visual execution/review remain prompt-level; graph and wave
-record schemas are unchanged.
+selection, dispatch, PR bodies, review fixes, human briefings and completion
+audits. Visual execution and review remain prompt-level.
 
-Update the normal reviewer to `gpt-6.2-sol`/`high` and first-review risk
-escalation to `gpt-6.2-astra`/`high` across kstack's config, project template,
-and `/pr-loop` defaults and examples. Keep the `gpt-6-luna` economy override.
+`pr-loop` 0.15.0 defaults to `gpt-6.3-astra` for the first Codex review
+(`high`, or `xhigh` on a risk trigger) and `gpt-6.2-sol`/`high` for follow-ups.
+Existing projects with an explicit `review_model.slug` keep it for follow-ups
+unless they set `review_model.followup_slug`.
 
 Add `/linear-roadmap-create <brief|spec|plan> [--team <team>] [--dry-run]`
 for complete new roadmaps in Linear: projects, milestones, parent/child issues,
@@ -32,9 +63,8 @@ dependencies, a roadmap document and an initiative when useful or requested.
 The creator aligns with MVP scope and ADR decisions, searches duplicates,
 verifies saved records and resumes from a ledger. Every ticket, implementation
 unit and release gate needs an eval contract, preferring measurable success
-checks through unit tests, eval scripts or session-local evals. The existing
-`/linear-roadmap` mapper remains tracker read-only; dry runs make no Linear
-writes and neither skill grants execution permission.
+checks through unit tests, eval scripts or session-local evals. Dry runs make no Linear
+writes. Creating a roadmap grants no execution permission.
 The bundled `check-evals` validates every supplied ticket's eval fields and
 reports proposed thresholds; semantic quality and executed results remain
 separate checks.
@@ -104,8 +134,8 @@ snippets as `SKILL.md` prints them, under each shell.
 replaces the tracked `identities` block on one machine, so a second person runs the
 review skills under their own accounts without changing a tracked file. `land` 0.7.0,
 `triage` 0.4.0, `pr-loop` 0.11.0, `review-claude-pr` 0.6.0, `review-comments` 0.7.0,
-`wave` 0.12.0, `dispatch-implementation` 0.6.1 and `linear-roadmap` 0.7.1 check for that
-file; with none they use the block as before. The script does not read
+and `dispatch-implementation` 0.6.1 check for that file and use the tracked
+block when it is absent. The script does not read
 `.agents/stack.yml`. `bin/check-stack` runs its tests in
 `bin/tests/test_resolve_identities.py`.
 
@@ -144,24 +174,11 @@ a bare `<PREFIX>-490 / PR#580`) gets a one-line description from its PR title,
 else its tracker issue title, and is no longer counted as already correct.
 Without either source it is skipped; an existing description is never changed.
 
-`wave` 0.11.0 and `pr-loop` 0.10.0: opt-in streaming review as builds finish,
-bounded ticket workers, rolling legacy reviews and narrower candidate prompts.
-Check shared agreements against exact final reviewed heads and keep independent
-tickets available. Cooperative process permits separate paid-review capacity
-from fixes/CI and bound expensive local gates. Add ordered scheduling events and
-review-process timings. Defaults stay legacy pending the comparative live pilot;
-persistent ticket sessions remain gated on the host capability probe.
+`pr-loop` 0.10.0 separates paid-review capacity from fixes and CI, and bounds
+expensive local gates with cooperative process permits.
 
-`next` / `wave` 0.10.0 and dispatch 0.6.0: share cited stage assessments,
-deterministic bounded maximum selection, overlap warnings and explicit capacity.
-New wave plans preserve a separate planning queue that cannot enter build approval.
-Replace the five-track clamp with configurable `wave.selection_limit` (default 12).
-Legacy wave records keep their original membership and approval boundary.
-
-`/wave` 0.9.1 keeps shared agreements in the approved plan handoff for
-`--local-graph`, skipping the separate contract PR and merge prerequisite.
-Build still checks the approved literals across ticket branches and blocks
-review on missing or mismatched evidence.
+`next` 0.10.0 and dispatch 0.6.0 share cited stage assessments,
+deterministic bounded selection, overlap warnings and explicit capacity.
 
 `/pr-loop` 0.9.1: identify the invoking Codex or Claude Code session from
 host-provided subprocess markers before creating a ledger and again before a
@@ -173,75 +190,7 @@ bidirectional independent review with commit-based engine provenance, explicit
 mixed-authorship selection, and one implementation controller. Add a tested
 CLI runner that verifies per-command identity, exact-head submitted review
 and inline evidence, catches failures, and keeps Claude/Codex flags separate.
-Retain main's model routing, fast mode, graph admission and concurrency guards.
-Host permissions are inherited. Deployment and a live authenticated review
-remain rollout checks; this does not enable Codex /wave build.
-
-Add --local-graph to wave and composed execution
-skills. Explicit local graph use retains fresh candidate/closure, scope, dependency,
-evidence and human approval checks without graph publication. Build requires renewed
-local approval and matching saved pins; B3 re-audits local files even when main is
-unchanged. Preserve source_revision as adoption provenance across stack upgrades.
-
-`/wave` 0.9.0 recovers verified existing PRs before implementation, readmits fresh
-Linear conditions on unchanged main, handles graph publication while reviews
-queue, and refreshes conditions during review rounds without rejecting owned
-fix commits. Final remote-head/review checks and deterministic seams run after
-review fixes. Semantic fingerprints ignore explicit non-authoritative progress
-status markers and citation prose while preserving legacy checkpoints and full evidence.
-Free-text progress notes remain approval inputs; fixed status markers cannot hide
-new requirements. Final verification failures preserve review findings, rounds,
-model routing and open questions.
-`/pr-loop` 0.7.1 documents the per-round wave baseline and source refresh.
-
-
-`/wave` 0.8.0: a B3 review no longer stops before round 1 because main moved
-after B1. With the default `review_concurrency` of 1, a later track's review
-starts after earlier tracks' rounds, and any merge in that window moved main and
-made the node return BLOCKED with rounds 0. A read-only B3 admission node now
-observes live main before each project-linked track's pr-loop. When main moved,
-it re-runs graph-admission at live main; the script proceeds only when the
-validated main is an ancestor, `git merge-tree --write-tree` merges the PR head
-cleanly and the candidate graph/evidence digests preserve the approved conditions.
-Anything else stays BLOCKED before any write. New READMISSION record.
-
-`/wave` 0.7.0 reconciles per-track admission with compatible stack updates and
-repair publication. Saved own-closure graph and evidence digests permit a local
-repair to become published while retaining full origin checks during local
-execution. Missing or changed relevant evidence stops only the affected track;
-unrelated graph changes and independently verified siblings remain admissible.
-`/linear-roadmap` 0.6.2 preserves local refresh defaults and source provenance.
-
-Roadmap admission now treats `source_revision` as adoption provenance, rather than
-requiring equality with the installed kstack HEAD. `/linear-roadmap` 0.5.1,
-`/next` 0.8.2 and `/wave` 0.5.2 use supported index/manifest schemas for
-compatibility, so stack upgrades alone need no graph-only repin PR. Dirty source,
-unsupported schemas, scope, dependency and approval checks still refuse as before.
-Regression fixtures verify unchanged admission across stack updates, preserved
-provenance and unrelated coverage warnings.
-
-`/wave` 0.5.2 preserves plan approval across the required contract merge and other
-main/graph-PR SHA movement when fresh audits confirm the same effective graph and
-approved issue closure. Historical reports are validated against their own pins;
-current pending graphs still require explicit flags and exact-head review. Covers
-contract plan/build round trips, later-day resumes, graph publication and malformed
-historical evidence without relaxing scope, contract or changed-evidence checks.
-
-`/wave` 0.6.2: A1 is told the format of `TRACK.project`. The script matches it
-exactly against `graph_publication.projects[]`, but the A1 prompt never named
-the format, so an A1 that returned `"MVP 2.1 (<uuid>)"` instead of the bare UUID
-stopped Run A with "no unambiguous eligible candidate audit". The A1 prompt and
-records.md now require the publication's `project_id` verbatim (or null), and a
-stopped Run A records, per failing track, the `project` value and how many
-publication projects it matched.
-
-`/linear-roadmap` 0.6.0 refreshes local JSON, orchestration Markdown and scope
-files by default; `--publish` explicitly opens or updates the graph PR. Local
-mapping does not grant execution admission or alter a running wave's membership.
-`/wave` 0.6.0 compares per-candidate graph/evidence closure digests across plan
-and build instead of locking approval to the whole graph or main SHA. Unrelated
-graph/ticket/main changes preserve approval after a fresh audit; changed or
-missing relevant evidence stops only the affected track, not independent siblings.
+Host permissions are inherited.
 
 Add `/update-stack` to refresh the recorded canonical checkout from the remote
 default branch, reinstall both host adapters through `bin/install`, and report
@@ -249,18 +198,6 @@ source/host/project evidence. Dirty or divergent source checkouts stop updates.
 A read-only installation audit detects stale targets/frontmatter, missing or
 orphaned adapters, and bounded project-local copies; `--check` never fetches or
 installs. Updates are manually invoked, with no schedule or merge hook.
-
-`/wave` Run B no longer refuses because main moved after Run A. When A2 finds
-shared literals, B1 requires A3's contract PR on the default branch, so merging
-it always moved main and no wave with a contract could build. Run B now decides
-on the graph and closure digests it already compared; a changed digest or a
-different project still refuses, and B1 verifies
-Run A's main is an ancestor of the fetched default branch.
-
-`graph-admission` compares a closure issue's live `prerequisites` once per issue:
-the edges into every node sharing its `issue_ref`, in manifest order. A unit and
-its human review node with one `issue_ref` could not both match before, so no
-such candidate was admissible. Live-dependency drift still refuses.
 
 `/triage` 0.3.1 hardens inventory error handling and review-evidence fixtures,
 retains contradictory same-head findings and unknown severities as holds, and
@@ -283,11 +220,6 @@ Synthetic offline fixtures and prompt-reference checks run in `bin/check-stack`;
 they do not enforce live agent behavior. Router and README preserve invocation
 filters. Refresh adapters through `bin/install --host codex` after deployment.
 
-Add `/issue-graph open|status|refresh` for an installed local roadmap viewer.
-Refresh derives views from the indexed JSON and fresh Linear evidence, preserves
-typed event conditions and unverified checkpoints, and backs up one workspace
-before replacing its caches without changing saved views or notes.
-
 `/pr-loop` 0.6.0: `CLEAN` requires CI. After a finding-free review, step 3a
 reads the PR's checks at the reviewed head, waits up to `--ci-wait` minutes
 (default 30) for pending ones, and exits `BLOCKED` on a red or timed-out check
@@ -296,15 +228,6 @@ key `ci.checks` (`required` | `all` | `none`) says which checks count; missing â
 `/pr-loop` refuses. Buckets come from `gh pr checks --json`, which exits 0 on
 pending and failing checks alike (gh 2.89.0), so the exit code is never read.
 kstack's own `stack.yml` sets `none`: it has no GitHub CI.
-
-Separate project graph coverage warnings from execution eligibility across next,
-wave, dispatch, land, investigate and review workflows. Unrelated missing tickets
-no longer freeze mapped work. Add `graph-admission` for pinned candidate/closure
-evidence and at most three missing maintenance units within approved scope,
-recording main SHA, full live issue evidence and exact node delta without a
-preliminary graph PR. Scope, dependencies, release criteria and human gates still
-require reviewed publication. Wave retains admission digests through plan/build
-and requires fresh candidate evidence before implementation.
 
 `/summarize-change` 0.2.0 briefs a change by its intent instead of its
 behavior. The six parts are now intent with its source, approach and the system
@@ -316,34 +239,11 @@ inferred from the diff alone is labelled as inferred. `--tight` emits the same
 six parts under per-part caps, at most 250 words, and states how many items each
 cap dropped.
 
-Add repeatable `--accept-overlap <PR#>` to `/next` and `/wave plan`: humans may
-accept file overlap with named open PRs, recorded in kickoffs and plan risks for
-rebasing onto the default branch after a merge, while scope, graph, dependency,
-foundation and within-batch checks hold. Complete diff snapshots and caller
-preflight preserve refusal reasons; default ranking stays unchanged. Workflow
-records carry track risks but omit unused/excluded overlap reports.
+Add repeatable `--accept-overlap <PR#>` to `/next`. Record named PRs in
+kickoffs and plan risks for rebasing onto the default branch after a merge.
+Scope, dependency and foundation checks still apply.
 
-Require `/linear-roadmap` to create or update the consuming productâ€™s scope
-contract when needed, covering project purpose, boundaries, acceptance gates and
-product impact. Preserve approved scope and mark unauthorized changes as drafts.
-
-Add `/linear-roadmap` to prepare reusable project/subunit roadmaps from existing
-Linear work, specs or prompts. A versioned JSON contract and stdlib validator
-generate Mermaid and check combined event dependencies; `/next` consults these
-conditions using live evidence. One machine-readable index names the combined
-manifest and checks its source revision. PLAN_ONLY has a planning handoff and is
-excluded from wave tracks. Root lifecycle and consuming-project templates keep
-shared policy separate from pilot data. Document the missing session
-controller and automatic-plan path; existing `/wave` approval remains unchanged.
-
-New `sweep-schedules` sets up recurring session-title and PR-label application
-through the desktop scheduler, every three hours by default. Setup reuses a
-matching schedule, saves bounded apply authorization, and keeps unchanged runs
-quiet. Manual sweep defaults remain dry-run. `session-titles` now prefers the
-supported Codex desktop rename API; scheduled runs never rewrite the private
-CLI session index. Installation alone does not activate a schedule.
-
-Add `/wave`: a two-run Claude Code Workflow batch with human plan approval, contract seam checks and bounded review; Codex selects only.
+`session-titles` now prefers the supported Codex desktop rename API.
 
 Upgrade the default Codex reviewer from `gpt-6-sol` to `gpt-6.1-sol`,
 keeping high reasoning effort and the existing Astra escalation and Luna override.
@@ -383,12 +283,6 @@ matches.
 prompt text from stdin whenever stdin is not a TTY, so a round launched from a
 background shell with an open pipe hung on `Reading additional input from
 stdin...` without calling the model (4h42m observed on `codex-cli 0.147.0`).
-
-Vendored `follow-builders` (zarazhangrui/follow-builders @ 6df06d7) under a new
-`tools/external/` tier for third-party skills. Frontmatter gained `version`,
-`upstream`, and the `(kstack)` suffix so `bin/check-stack` covers it; the body is
-upstream's verbatim. Feed JSON and the feed-generation workflow are not vendored
-because `scripts/prepare-digest.js` fetches them from upstream `main`.
 
 `triage` takes an optional `--label <name>` (repeatable) that narrows the PR
 pass to one label partition, for backlogs already split by a milestone label.

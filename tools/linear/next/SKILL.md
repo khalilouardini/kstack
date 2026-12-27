@@ -1,7 +1,7 @@
 ---
 name: next
-version: 0.11.2
-description: Read Linear and recommend one scoped issue, or a bounded parallel batch with --parallel and repeated --project. Verifies candidate scope and dependency closure; unrelated graph gaps are warnings. Explicit flags accept a reviewed pending PR or a local graph. Shared files warn; real dependencies constrain selection. Read-only. Use for "what should I work on next", "pick my next ticket", or "what can I run in parallel". (kstack)
+version: 0.13.0
+description: Recommend one scoped Linear issue or a compatible parallel batch using live blockers, active work and file overlaps. Selection is read-only. Propose fresh Claude child sessions and delegate merges only for an explicitly authorized small batch. Use when asked to "pick my next ticket", "what should I work on next", or "what can I run in parallel". (kstack)
 ---
 
 # next — what to pick up now
@@ -10,41 +10,32 @@ description: Read Linear and recommend one scoped issue, or a bounded parallel b
 
 Someone needs to decide what starts now, and the tracker holds more open work
 than fits in one head. Invoke as
-`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--accept-graph-update <PR#>]... [--local-graph] [--fast]`.
-Forward-looking;
-the complement to `triage`, which audits unfinished GitHub work backwards. Not
-for deciding whether a *new* idea is in scope (that is the `spec` pipeline's
-product gate), and not for repairing the board (that is `linear-steward`).
+`/next [<milestone-id>|any] [--project "<name-or-id>"]... [--parallel [N]] [--accept-overlap <PR#>]... [--fast]`.
+Use `/triage` for unfinished GitHub work, `/spec` for a new idea's scope
+and `/linear-steward` for tracker repairs.
 
-**Make exactly one recommendation.** Show a ranked top 3 for visibility, but rank
-2 and 3 are context for the decision, not alternatives to weigh — the #1 is the
-answer, and it comes with the reasoning that makes it checkable.
+Recommend **one** issue and show up to two runners-up for context. With
+`--parallel [N]`, recommend the largest compatible batch of up to N issues
+(default 3), naming any integration obligations.
 
-A ranked list of ten is what a backlog already *is*; the value you add is the
-decision, and a decision that still needs deciding is not a decision. Three is the
-ceiling because the point of the ranking is to show what #1 beat, not to hand the
-choice back.
-
-That is **default mode**, and it is the right shape when one person picks up one
-ticket. When several agent sessions can run at once, `--parallel [N]` answers a
-different question — not "what is the one thing to start" but "what is the largest
-set of things that can start *at once* with explicit integration obligations." Same configuration,
-same contract gate, same blocker analysis; the output is a batch of up to N issues
-assessed for technical compatibility instead of a single decision. Default N = 3. See
-**Parallel mode** below.
-
-## Mandatory dispatch proposal
+## Parent handoff
 
 Read [references/dispatch.md](references/dispatch.md) on every invocation.
-Every new engineering kickoff must propose its own fresh child session under
-this `/next` session, using the latest available Opus (minimum 5.5), effort High.
-Apply its completion check to every output path, including PLAN_ONLY and a
-single selected task. Selection stays read-only; launch capability gaps must be
-reported explicitly rather than changing these settings.
+Selection is read-only. Propose a fresh Claude child session under this
+`/next` parent for each new engineering kickoff, using the latest available
+Opus (minimum 5.5), effort High. Apply the completion check even for one
+ticket or a planning proposal. Report launch capability gaps explicitly.
 
-Use `/next --fast` to request Fast mode for downstream Codex reviews. This is
-an opt-in for the current recommendation and its handoffs. Fast mode uses
-additional Codex credits. See **Implementation kickoff** for the review command.
+After authorized dispatch, follow [After launch](references/dispatch.md#after-launch).
+Ordinary dispatch leaves plan approval and merging with the human. Run
+[orchestrate](../orchestrate/SKILL.md) in the Claude Desktop parent only for
+an explicitly authorized batch of 2–3 implementation tickets, once all
+selected children have started.
+
+`/pr-loop` defaults to Fast mode for Codex reviewers. `/next --fast` still
+carries an explicit request in the current recommendation and its handoffs.
+Fast mode uses additional Codex credits. See **Implementation kickoff** for
+the review command.
 
 ## Project filters — `--project "<name-or-id>"` (repeatable)
 
@@ -86,7 +77,7 @@ For focused offline validation, use [references/validation.md](references/valida
 ## Shared eligibility and overlap policy
 
 Read [references/selection.md](references/selection.md) before assessing candidates.
-It is the common stage contract for next, wave and dispatch. Collect the complete
+Use the same checks as `/dispatch-implementation`. Collect the complete
 filtered pool, run its deterministic selector, and retain all exclusion reasons.
 Use the returned IDs; priority is a tie-break after feasible cardinality.
 
@@ -96,21 +87,12 @@ remain constraints. Preserve exact overlap paths in plan risks and Pending overl
 PR sections, with fresh-main rebase, gates and changed-head review before merge.
 `--accept-overlap <PR#>` is an optional compatibility annotation, not permission
 needed for ordinary overlaps. Each explicit value must be a positive decimal PR
-number, OPEN at observation; missing/invalid/closed/nonexistent values refuse.
-Deduplicate reads without discarding original command tokens. Read
-`tools/linear/next/references/pr-file-snapshot.md` from the physical stack root for complete diffs;
-unknown external diff evidence is an unverified warning, not a fabricated dependency.
-Ownership and technical dependency evidence still must be established.
-
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
+number, OPEN at observation. Require complete evidence for every explicitly
+named PR. Refuse missing, invalid, closed or nonexistent values. Deduplicate
+reads without discarding original command tokens. Read
+`tools/linear/next/references/pr-file-snapshot.md` from the physical stack
+root for complete diffs. For other external work, missing diff evidence is
+an unverified warning. Still establish ownership and technical dependencies.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -164,13 +146,6 @@ For access and canonical team resolution, follow
 when no project filter was supplied. The connector may additionally need cycle
 and milestone reads for the ranking below.
 
-**The query must collect every field the ranking below consumes.** An earlier
-version fetched only active-cycle issues with priority and state, while steps 3–5
-rank on project membership, milestone deadlines, and blocking relations. The
-result was silent: a release gate sitting *outside* the active cycle, or an issue
-blocked by another ticket, lost to an apparently-unblocked cycle item and nothing
-in the output revealed the omission.
-
 Read **open issues across the team**, not just the active cycle, and paginate.
 With project filters, restrict the candidate queries to the resolved project IDs
 as well. Verify IDs and membership using the project-filter procedure; a connector
@@ -186,7 +161,7 @@ workspace-wide state-only query.
 # Base query without project filters; TEAM_KEY resolved above — never unscoped
 curl -s https://api.linear.app/graphql \
   -H "Authorization: $LINEAR_API_KEY" -H "Content-Type: application/json" \
-  -d '{"query":"query($after:String,$team:String!){ issues(first:100, after:$after, filter:{team:{key:{eq:$team}}, state:{type:{nin:[\"completed\",\"canceled\"]}}}) { pageInfo { hasNextPage endCursor } nodes { id identifier team { id key } title priority estimate dueDate state { name type } assignee { name } cycle { name endsAt isActive } project { id name } projectMilestone { id name targetDate } labels { nodes { name } } relations { nodes { type relatedIssue { identifier state { type } } } } inverseRelations { nodes { type issue { identifier state { type } } } } } } }","variables":{"after":null,"team":"'"$TEAM_KEY"'"}}'
+  -d '{"query":"query($after:String,$team:String!){ issues(first:100, after:$after, filter:{team:{key:{eq:$team}}, state:{type:{nin:[\"completed\",\"canceled\"]}}}) { pageInfo { hasNextPage endCursor } nodes { id identifier team { id key } title priority estimate dueDate state { name type } assignee { name } cycle { name endsAt isActive } project { id name } projectMilestone { id name targetDate } labels { nodes { name } } relations { pageInfo { hasNextPage endCursor } nodes { type relatedIssue { identifier state { type } } } } inverseRelations { pageInfo { hasNextPage endCursor } nodes { type issue { identifier state { type } } } } } } }","variables":{"after":null,"team":"'"$TEAM_KEY"'"}}'
 ```
 
 For project-filtered GraphQL reads, extend the base query with a project-ID
@@ -194,9 +169,11 @@ variable/filter using the available schema, or run one ID-filtered query per
 resolved project and union the verified results. Do not run this team-only
 example unchanged and present it as a project-filtered query.
 
-Follow `pageInfo.hasNextPage` / `endCursor` until exhausted. `relations` gives
-what this issue blocks; `inverseRelations` gives what blocks it — you need both,
-and reading only one inverts the dependency direction.
+Follow `pageInfo.hasNextPage` / `endCursor` until exhausted, including
+separate pagination for both relation lists on each issue. Restrict blockers
+to relations of blocking type. `relations` gives what this issue blocks and
+`inverseRelations` gives what blocks it. Related and duplicate links alone
+never block work.
 
 **Fail closed on any missing ranking input.** If pagination is truncated, or
 relations, project, or milestone data is unavailable for the candidate set, say
@@ -220,102 +197,6 @@ than useless.
 2. **Milestone `progress` derives from issue closure**, not from real completion.
    A milestone reading 100% means its issues are closed, which is not the same
    claim. Never quote milestone progress as evidence that something works.
-
-## Published graph coverage — required for Linear projects
-
-Before ranking or emitting any kickoff, resolve the physical stack root and read
-`tools/linear/linear-roadmap/references/publication-gate.md` there. Follow its
-fresh main coverage audit and separate candidate/closure eligibility checks,
-including legacy projects with no index. Report coverage counts and missing keys
-as project warnings. Rank otherwise eligible mapped candidates despite unrelated
-missing tickets. Selected unmapped maintenance work may prepare the bounded local
-reconciliation artifact; cite main SHA, full live evidence and exact delta in its
-kickoff. Scope/dependency/release/human changes need reviewed publication. Unknown
-selected main/live/closure evidence fails closed; exclude that candidate, not all
-independently verified work in its project.
-
-Accept repeatable --accept-graph-update <PR#> with the contract's positive-number,
-OPEN/main-base, reviewed exact-head, indexed validation and selected-closure checks
-before selection; unrelated coverage omissions remain warnings. It is
-independent of --accept-overlap and waives only main publication. Read the
-validated pending PR graph for condition analysis when accepted; do not relax
-indexed validation or the gates below. Report the main SHA, coverage and accepted
-PR/head/digest and candidate audit path/digests; carry the local delta and forward
-current invocation flags into every kickoff, including dispatch --plan-only and
-wave. Prior flags or local audit records are not consent or fresh evidence.
-
-## Project orchestration records — read-only
-
-Use a detached, read-only graph checkout at the exact main SHA validated above,
-or the exact accepted graph PR head for that project. Call it `<graph-checkout>`;
-verify its HEAD equals the coverage SHA. Read the index, manifest, root roadmap
-and human-decision table from that checkout. Never use the consuming working
-tree's unmerged graph for condition analysis. The sole exception is the bounded
-local maintenance manifest reconstructed from pinned main plus the recorded exact
-delta; validate its effective digest and origin closure under the shared contract.
-If the validated head or relevant evidence moves, repeat admission and condition
-analysis before a kickoff.
-
-When `<graph-checkout>/orchestration/index.json` exists, it is the sole active manifest index.
-Resolve this skill's physical canonical directory: follow the installed Claude
-symlink with `cd <installed-next-directory> && pwd -P`, or read Codex's generated
-pointer and use its canonical target. Obtain `<stack-root>` with
-`git -C <physical-next-directory> rev-parse --show-toplevel`. Read
-`<stack-root>/ORCHESTRATION.md` and the roadmap `references/contract.md` beneath
-that root, then run `python3 <stack-root>/tools/linear/linear-roadmap/bin/graph-record validate-index <graph-checkout>/orchestration/index.json`. Unreadable,
-invalid or unsupported schemas and dirty lifecycle/roadmap source stop the
-covered-project recommendation. `source_revision` is adoption provenance;
-an installed HEAD mismatch alone never blocks selection or requires repinning.
-Absent index keeps the legacy procedure only where the root graph does not claim
-adoption. If the root claims adoption but lacks its index, stop recommendations
-for the affected projects until the index is repaired; never fall back around
-their graph conditions.
-
-Read the exact manifest named by the index. Cite the `sha256:<digest>` reported
-by indexed validation as its revision. Never combine additional files or infer
-readiness from Mermaid. A covered project's open issue without a kind `unit`
-matching its canonical UUID is UNMAPPED: require bounded verified local maintenance
-reconciliation or reviewed graph publication before a kickoff. A publication flag
-cannot waive executable mapping or closure evidence. Other node kinds can share
-issue references for context only.
-
-This analysis owns the read-only graph rehearsal. Use the state predicates in the
-contract: ACTIVE, HUMAN_REQUIRED, UNKNOWN, BLOCKED, PLAN_ONLY, READY_TO_BUILD and
-MERGE_BLOCKED. Scope authorization and the independence bar below still apply.
-A start prerequisite is **any edge targeting plan or build**, regardless of type.
-Native Linear blockers always target plan; step 4's native-blocker rule wins over
-a graph's build-only edge. An open native blocker excludes even a plan-only
-kickoff. Report conflicting representations as a named human decision.
-
-Check each event against fresh PR/default-branch, acceptance and human-decision
-evidence. Before a controller exists, read the root Human decisions table and its
-original scope decision-log entry or Linear comment, including authorized actor,
-UTC date, exact boundary and manifest digest. A changed graph/scope invalidates a
-decision unless its owner explicitly reaffirms it. Do not write approval records.
-Done, a draft/recorded field or structural validity is not completion evidence.
-For frontend units, read the ticket's **Evals** section and preserve its visual
-review contract under the shared lifecycle's **Frontend review evidence** rule.
-Verify that the graph acceptance/Conditions table retains the eval ID,
-localhost/screenshots mode(s), protocol, visible pass criteria and destination.
-Missing planned details belong in the authorized planning handoff and prevent
-claiming the frontend plan complete or ready to build. Do not require completed
-demos/screenshots before planning or build; implementation supplies those before
-review/completion. This acceptance-plan check is prompt-level.
-
-Verified plan/native conditions with a false or unknown later build condition
-permit PLAN_ONLY in default mode. Its kickoff calls
-`/dispatch-implementation <id> --plan-only` only after the dispatcher's unchanged
-scope/lifecycle guards pass; it ends at a plan, with no code edits or PR. Name the
-unmet build event and source, and re-check it before any later implementation.
-READY_TO_BUILD gets the implementation kickoff after human plan approval.
-A graph result alone is not plan approval or semantic scope authorization.
-PLAN_ONLY and unknown-file-scope candidates with authorized planning go in the
-separate planning queue. They do not count as implementation-ready tracks.
-Wave version 2 preserves them in planning_tracks/planning_plans, never in its
-build approval set. Later merge conditions do not block planning or build unless
-a cited prerequisite actually targets those stages.
-Use unresolved downstream conditions within the existing release/scope ranking;
-do not invent durations or a computed critical path. These rules are prompt-level.
 
 ## Procedure
 
@@ -358,12 +239,12 @@ do not invent durations or a computed critical path. These rules are prompt-leve
    actually applied (trap 1). If any of those inputs is missing, fail closed per
    "Reaching Linear" rather than ranking on what arrived.
 
-   **Under `--parallel`, this field set is not sufficient**
-   — criterion 4 of the concurrency bar needs `description`, `parent`, `children`, and branch/PR
-   evidence per candidate, which the base query above does not request. Fetch them
-   before selection, and fail closed if they are unavailable. Default mode does
-   not add this selection requirement. With `--accept-overlap`, fetch concrete
-   scopes for overlap reporting; mark missing scopes unverified as defined above.
+   Fetch descriptions, acceptance, parent and children. Check branch,
+   worktree and PR ownership, required foundations on the current default
+   branch, and file overlaps with active work. An assignee or status alone
+   cannot establish ownership. Missing file scope permits authorized planning
+   to map files, never a claim of implementation independence.
+
 3. **Gate each candidate against the contract.** An issue that does not trace to a
    line in its resolved milestone's IN list is not that milestone's next step
    regardless of its tracker priority. **When tracker priority and contract scope
@@ -374,8 +255,9 @@ do not invent durations or a computed critical path. These rules are prompt-leve
    that work passes the same project/team and scope gate. Otherwise report the
    external prerequisite without making it a selected track. Two kinds:
 
-   - **Linear blocking relations**, from `inverseRelations` — authoritative, since
-     the board maintains them.
+   - **Native Linear blockers** from `inverseRelations`. An open blocker
+     excludes even a planning kickoff. Verify completion evidence under the
+     workspace contract and follow transitive blockers outside the project.
    - **Repo-level blockers** in the scope doc's known-blockers section, which the
      tracker does not know about.
 
@@ -415,15 +297,9 @@ do not invent durations or a computed critical path. These rules are prompt-leve
 Bare `--parallel` means N = 3; `--parallel 5` overrides. The flag composes with the
 milestone argument — `/next <milestone-id> --parallel 3` is valid.
 
-**N must be a positive integer, and it is validated before anything is
-selected.** `--parallel 0`, a negative value, or a non-integer is a malformed
-invocation: **refuse**, quoting the value given. Do not accept it and select
-nothing — an empty batch is indistinguishable in the output from "every
-candidate is blocked", which is a real and very different finding. `--parallel 1`
-is default mode; say so and run default mode rather than emitting a one-row
-batch. Use `wave.selection_limit` (default 12) as the explicit upper bound;
-above it refuse and name the key rather than silently clamping. The count controls
-selection, not concurrent local test processes or the size of the output.
+Validate N as an integer from 1 to 12 before selection. Refuse any other
+value and quote it. `--parallel 1` is default mode. This limit bounds
+recommendations only. It grants no launch, test concurrency or merge authority.
 
 ### Resolving `any` for a batch without project filters
 
@@ -473,33 +349,15 @@ project filters, compare equal-size batches first by the number of authorized
 active-release tracks, then by step 5's remaining preferences. Later work fills
 spare capacity only when independent; do not reserve one slot per project.
 
-The distinction is not pedantic, and greedy-by-priority gets it wrong. If the
-highest-priority candidate A collides with both B and C while B and C are
-independent of each other, taking A first yields `{A}` — a set nothing can be
-added to, and half the batch that `{B, C}` would have delivered. The mode
-promises the largest set that can start at once; seeding it with the top-ranked
-candidate quietly promises something smaller. When a maximum-cardinality batch
-excludes the top-ranked candidate, say so in the output and name what it cost —
-that trade is the reader's to see.
-
-Independence must hold **pairwise across every pair in the batch**, not merely
-between each candidate and the top-ranked one. Three tracks is three pairs; four is
-six; five is ten. These checks cross project and milestone boundaries as well.
-Checking each track only against track 1 is the failure this mode is most
-likely to ship, because the output reads identically either way and the collision
-does not surface until merge.
+Check every pair across all projects and milestones. If a top-ranked issue
+conflicts with two otherwise compatible issues, prefer the larger batch and
+explain why the top issue was excluded. If the selector exhausts its search
+budget, report the bound and uncertainty.
 
 A pair is independent only when all four hold:
 
-1. **Neither issue is blocked** — no open inverse relation **of blocking type**,
-   and no known-blockers row that survived re-verification against the repo. **Filter on
-   `type`.** Linear's relation records also carry `related` and `duplicate` links,
-   and a bare mention of one issue in another's description or comments can create
-   a `related` edge automatically. Rejecting every open `inverseRelations` edge
-   regardless of type discards runnable work and makes the supposedly maximum batch
-   underfill — which silently defeats the cardinality rule above. Related and
-   duplicate edges are **context**: read them, mention them if they matter, never
-   let them block.
+1. **Neither issue is blocked** by a native blocker or a repo blocker that
+   survived re-verification. Check relation type as in **Reaching Linear**.
 2. **No dependency path between them**, direct or transitive in either direction — again blocking type
    only, by the same reasoning. Follow blocking neighbors outside the selected
    projects too; missing relation pages or neighbor state cannot prove independence.
@@ -536,72 +394,31 @@ still means one paragraph per issue. Additionally:
   agent sessions in one working directory is the concurrency hazard this mode
   exists to manage, not to create. A fresh worktree may need the repo's install
   step re-run before its checks pass.
-- **With `--accept-overlap`, each engineering track carries its actual accepted
-  overlaps in its kickoff:** PR number, title, author and exact overlapping files. For
-  READY_TO_BUILD or graphless implementation, include the **Rebase policy for
-  accepted overlaps** above. PLAN_ONLY lists risks without a rebase step;
-  human actions omit this clause. No overlap means no extra kickoff instruction.
-- **A non-engineering track keeps its human execution kickoff and gets no git
-  artifacts.** Step 6 of the Procedure holds here unchanged: if the binding
-  constraint is "nobody has asked the customer who gets logins," that is real work
-  and it belongs in the batch. Manufacturing a branch, a worktree, and a PR for it
-  would be fake git work, and dropping it would understate the batch this mode
-  promises is the largest — so do neither. Give it an execution kickoff for the
-  person, and say plainly it carries no branch.
-
-  **Its independence needs its own contract, because all four criteria are about
-  mechanisms an untracked action does not have.** There is no `inverseRelations`
-  edge, no issue-to-issue dependency, no branch, and no file scope — so calling it
-  "independent" by the four-criterion bar is not conservative, it is undefined.
-  Judge it on this instead, and write the answer into the output rather than
-  implying it:
-
-  1. **Not blocked** — no known-blockers row applies to it, re-verified against the
-     repo exactly as step 4 requires.
-  2. **No track in the batch waits on its outcome, and it waits on none of them.**
-     This is read from the action's own description, not from a relations graph, so
-     it is a judgement rather than a lookup: write the one sentence that justifies
-     it. If that sentence is hard to write, the answer is not independent —
-     sequence it.
-
-  Criteria 3 and 4 do not apply at all: it touches no branch and no file. Not
-  applicable is not the same as failed — never send an untracked action to
-  `Sequenced instead` for lacking a file scope to compare.
-
-  **Gating and rendering.** It is gated like everything else: it enters the batch
-  only if it traces to a line in its resolved milestone's IN list. With project filters, record its
-  project and milestone from the contract; do not assign it to a project by guess. That it has no
-  tracker issue is not a defect to paper over — it is the finding the Rules section
-  already requires ("a contract IN line with no tracker issue is a finding"), so
-  surface it. It has no identifier and no estimate, and **inventing either would
-  be fabricating tracker data this skill is forbidden to create**, so its row takes
-  the untracked shape in the output template below: `(no issue)`, a proposed title,
-  no branch, no worktree. Propose the title; never create the ticket.
-- **An issue already owned by a live branch or PR is not a new track.** Mark it
-  `already active` and hand off a resume instruction instead.
-- Include the **Implementation kickoff** instructions below in each READY_TO_BUILD
-  or graphless engineering track's own paragraph. PLAN_ONLY uses the plan-only
-  variant and is listed outside the N selected implementation tracks.
+- **Human actions** get a short execution kickoff without an invented issue
+  ID, estimate, branch or worktree. Require an IN line and, with project
+  filters, an explicit project and milestone assignment from the contract.
+  Recheck known blockers. State why no other track depends on this action and
+  why it depends on none of them. If uncertain, sequence it. Propose a title
+  for untracked work without creating the issue.
+- **Already active work** gets a resume instruction for the named branch or PR.
+  Do not count it as a new track.
 
 ## Agent handoff
 
 After ranking, explicitly propose dispatch for the recommended engineering work
 using the mandatory session contract in references/dispatch.md. Include its
 self-contained dispatch envelope in every paste-ready kickoff paragraph.
-This handoff follows the readiness state; it is not a second recommendation.
 
-- Write **one short paragraph for the #1 issue**. Use its tracker outcome and
-  acceptance criteria, the contract boundary, known prerequisites, the relevant
-  validation, and the **Implementation kickoff** instructions below for
-  READY_TO_BUILD or graphless engineering. For PLAN_ONLY, use: "Run
-  `/dispatch-implementation <id> --plan-only`, honoring its scope/workspace rules.
-  Produce the acceptance-cited plan and stop. No implementation or PR; build waits
-  for <event, unmet condition, source>." Do not invent scope.
-- With `--accept-overlap` and actual file overlap, carry this engineering issue's
-  PR number, title, author and exact overlapping files in the paragraph. Include
-  the **Rebase policy for accepted overlaps** for READY_TO_BUILD or graphless
-  implementation. PLAN_ONLY carries plan risks without a rebase step; human
-  actions omit this clause. Apply the same rule to every parallel kickoff.
+- Write **one short paragraph for the #1 issue**. Include its tracker outcome,
+  acceptance criteria, scope, prerequisites, validation and the
+  **Implementation kickoff** instructions below. Use the same format per
+  selected engineering track.
+- For authorized planning outside the implementation set, include
+  `--plan-only` in the dispatch command, name the gap to resolve and stop
+  at the acceptance-cited plan. Recheck eligibility before a later build.
+- With `--accept-overlap` and actual overlap, include each PR number, title,
+  author and exact shared paths. Carry the [integration requirements](references/selection.md#shared-paths-and-planning-capacity)
+  into each implementation kickoff. Planning lists risks only.
 - If #1 is already genuinely active, tell the agent to resume the named branch or
   PR instead of creating a duplicate session. If #1 is non-engineering, write an
   execution kickoff for the human action; do not manufacture an agent task or a
@@ -617,23 +434,17 @@ This handoff follows the readiness state; it is not a second recommendation.
 - Do not emit a new-session kickoff for a runner-up already owned by a live branch
   or PR; say `already active` in its ranking line instead.
 
-Every frontend kickoff, including a resume or plan-only handoff, carries its
+Read the [frontend review contract](../../../docs/frontend-review-evidence.md)
+for frontend or mixed work. Every kickoff, including a resume or plan, carries its
 review eval ID, chosen localhost/screenshots modes, protocol/visible criteria
 and evidence destination or named planning gaps. Direct implementation to retain
 and link the resulting evidence from the ticket and PR before requesting review.
 Do not drop this requirement when shortening a parallel kickoff.
 
-Kickoff paragraphs do not turn runners-up into a menu. The #1 issue remains the
-decision; parallel paragraphs only explain how spare execution capacity can be
-used without delaying or conflicting with it. That holds for default mode only —
-under `--parallel` the batch *is* the answer and there is no #1.
-
 ### Implementation kickoff
 
 End every paste-ready implementation paragraph with direct instructions like
-these, including when `--parallel` collapses to one track. Fill in any explicit
-`--accept-graph-update` or `--local-graph` flags, graph evidence, and pins for
-both skills so the paragraph can be pasted on its own.
+these, including when `--parallel` collapses to one track.
 
 > Preserve truthful Codex or Claude commit attribution. Use `/land` to open your
 > PR. Verify the PR number and open state for your branch on GitHub and immediately
@@ -642,25 +453,29 @@ both skills so the paragraph can be pasted on its own.
 > landing stops before the PR opens, report the blocker. Omit `--merge` and
 > leave the issue open.
 
-When emitting multiple implementation kickoffs, include the same concrete
-`--review-slots N` in every loop command. Read `N` from the repository's
-`wave.review_concurrency`, using and announcing the default of 1 when missing
-or null. Report malformed values and use 1 for these kickoffs. The permit
-bounds paid reviewer processes. Each controller still starts as soon as its own
-PR opens. Single implementation kickoffs omit the slot argument.
+For multiple implementation kickoffs, announce and include `--review-slots 1`
+in every loop command unless the user specified another positive slot count.
+This bounds paid reviewer processes. Each controller starts as soon as its PR
+opens. Single implementation kickoffs omit the slot argument by default.
+If the user supplies a local test limit, include it in the `/land` gate
+instructions and pass `--test-slots N` on every loop invocation.
 
 When this `/next` invocation includes `--fast`, put the request in every
 paste-ready implementation kickoff and any active-PR handoff that asks for a
 review. Instruct the receiving session to resolve the reviewer for the actual
 open PR using `/pr-loop`'s routing preflight and add `--fast` to `/pr-loop`
-when it selects Codex, alongside any graph flags and review slots. For a Claude
+when it selects Codex, preserving review slots. For a Claude
 reviewer, use the ordinary loop command. Pass the flag only to `/pr-loop`.
 Omit this request from plan-only and human kickoffs and from recommendations
 where the current `/next` invocation omitted `--fast`.
 
-`next` only writes the kickoff. The receiving implementation session runs the
-loop. Plan-only and human kickoffs omit these instructions. `/wave` consumes
-`next` selection and starts review through its own B3 step.
+Only for an explicitly authorized orchestrated batch, have `/land` link the
+implementing issue in the PR body without closing it. Verify the link after
+opening the PR so project-filtered triage can identify it. Append
+`--orchestrated <journal-path>` to the child's loop command. Report to the
+parent at step 3 before fixes or CI release, as defined in
+[After launch](references/dispatch.md#after-launch). Planning and human
+kickoffs omit the entire loop.
 
 ## Output
 
@@ -691,20 +506,17 @@ the right issue.
 unblocks or de-risks.>
 
 **Project:** <project name and ID> · **Gate:** <MILESTONE> (<gate date>, N days) · **Contract:** <section, as the doc numbers it>
-**Readiness:** <READY_TO_BUILD / PLAN_ONLY / ACTIVE; omit when no graph>
-**Graph:** <manifest path, sha256 revision, condition source; omit when no graph>
 **Size:** <tracker estimate, or "unestimated — treat as unknown">
 **Blocked by:** <nothing / what, and whether that is also worth doing first>
 
 **First action:** <one concrete thing doable in under 30 minutes>
 
 **Accepted overlaps** (omit when `--accept-overlap` is absent):
-- `<selected/kickoff issue id>` — PR #<number> — <title> — @<author>: <exact overlapping files; implementation rebase policy / PLAN_ONLY risk> (or `none` / `unverified`)
+- `<selected/kickoff issue id>` — PR #<number> — <title> — @<author>: <exact overlapping files; implementation rebase policy / planning risk> (or `none` / `unverified`)
 - PR #<number> — <title> — @<author>: <sequenced/already-active candidate ids and exact overlapping files, even if also selected elsewhere>
 - PR #<number> — <title> — @<author>: unused — no gated-candidate overlap, all scopes verified (or unused status unverified — <unknown scope ids>)
 
-**Kickoff:** <implementation paragraph for READY_TO_BUILD or graphless engineering; plan-only paragraph
-with unmet build condition for PLAN_ONLY; human action when non-engineering>
+**Kickoff:** <implementation, bounded planning, human action or resume instruction>
 **Dispatch:** <one child under this /next session per new engineering kickoff; fresh context; latest Opus >=5.5; High; verified IDs or explicit pending/blocked fields; none with reason for human/resume/empty results>
 
 ---
@@ -749,7 +561,6 @@ runner-up lines also name their project and milestone when filters are supplied.
 
 **Track 1 — `<id>` <title>**
 Project: <name, ID> · Milestone: <name, ID> · Gate: <date/TBD/overdue>
-Readiness: READY_TO_BUILD · Graph: <path, sha256 revision, condition source; omit without graph>
 <size> · <contract section> · branch `<name>`, worktree `<distinct path>`
 <mandatory child-session dispatch envelope and paste-ready kickoff, this issue only>
 
@@ -757,21 +568,19 @@ Readiness: READY_TO_BUILD · Graph: <path, sha256 revision, condition source; om
 Project: <contract assignment> · Milestone: <contract assignment> · Gate: <date/TBD/overdue>
 untracked human action · <contract section> · no branch, no worktree
 Proposed issue title: "<title>" — not created.
-Independent because: <the one sentence from criterion 2 above>
+Independent because: <why this action neither blocks nor depends on any track>
 <one short execution kickoff paragraph for the person>
 
 **Track 3 — `<id>` <title>**
 Project: <name, ID> · Milestone: <name, ID> · Gate: <date/TBD/overdue>
-Readiness: READY_TO_BUILD · Graph: <path, sha256 revision, condition source; omit without graph>
 <size> · <contract section> · branch `<name>`, worktree `<distinct path>`
 <mandatory child-session dispatch envelope and paste-ready kickoff, this issue only>
 
-**Sequenced instead** (passed the contract gate, failed the concurrency bar):
-- `<id>` — <the concrete collision: the file it shares with track M, the
-  dependency edge, or the unmerged base it stacks on>
+**Sequenced instead** (eligible work outside this batch):
+- `<id>` — <incompatible edits, dependency, unmerged base or capacity limit>
 
 **Planning only** (outside N, no implementation or PR):
-- `<id>` — PLAN_ONLY — <manifest sha256, unmet build condition/source>
+- `<id>` — <unknown file scope or unmet prerequisite and its source>
   <mandatory child-session dispatch envelope; run /dispatch-implementation --plan-only inside that child; stop at plan>
 
 **Already active:** <issue, project, milestone, branch/PR, resume or review action>
@@ -836,8 +645,6 @@ must constrain selection. Explain the difference with cited evidence.
   remaining, and contract section all follow each issue's resolved milestone.
 - **Project filters form one union; authorization stays per issue.** Resolve IDs,
   verify membership, and check every pair across all projects and active work.
-- **Indexed graph conditions supplement the contract.** Check event evidence,
-  preserve human gates and distinguish plan-only from implementation readiness.
 - **Fail closed on incomplete tracker state.** Name the missing input rather than
   ranking on a subset.
 - **Never invent a ticket.** If the right next step has no tracker issue, say

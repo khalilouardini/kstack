@@ -2,8 +2,8 @@
 
 Shared read-only contract for `/next` and `/triage`. Callers supply the issue
 state restriction (next: open; triage: **all issue states**, including terminal
-containers). Selection is not scope authorization. No ranking, graph admission,
-tracker mutation or kickoff belongs to this contract.
+containers). Selection is not scope authorization. This contract does not rank issues,
+change tracker records or launch work.
 
 ## Access and team
 

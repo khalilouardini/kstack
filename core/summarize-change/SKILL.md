@@ -1,6 +1,6 @@
 ---
 name: summarize-change
-version: 0.4.0
+version: 0.4.1
 description: Brief a PR or change in chat with an intent paragraph, a few main-change and eval bullets, and PR details in a final appendix. Use when asked to "summarize this PR", "what did we do here", "give me a high-level summary of this branch", "brief me on this change", or "/summarize-change [branch | PR | commit range | paths] [--tight]". (kstack)
 ---
 
@@ -14,10 +14,8 @@ nothing else, now, in the conversation, without opening a file:
 - Returning to your own branch after days away, before deciding what is left.
 - Handing a branch to whoever picks it up next.
 - Writing the PR description, the standup line, or the handover message.
-- Before a human review. ORCHESTRATION.md makes this the briefing a ticket
-  session sends before each human review. That reviewer judges the change's
-  intent rather than reading every line, so the briefing states the intent and
-  shows where the code departs from it.
+- Before a human review, to explain the intent and show where the code departs
+  from it.
 
 Invoke on "summarize this PR", "what did we do here", "brief me on this
 branch", "high-level summary of this change", "/summarize-change".
@@ -181,7 +179,7 @@ related details into a few bullets and omitting unavailable or irrelevant fields
 
 For frontend changes, retain localhost demo instructions and/or screenshot
 links, their revision and observed result, following the physical stack root's
-`ORCHESTRATION.md` **Frontend review evidence** contract. Put those supporting
+[frontend evidence contract](../../docs/frontend-review-evidence.md). Put those supporting
 details in the appendix. Missing, stale, or uninspected visuals remain visible
 as material gaps in the Evals bullet, including with `--tight`. Likewise, state
 the limits of replay or offline evidence when the outcome needs live behavior.

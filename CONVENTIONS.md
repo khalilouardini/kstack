@@ -12,7 +12,6 @@ roles/<role>.md   — gate-agent contracts (product-manager, tech-lead, designer
 roles/<skill>/    — role-pipeline skills (spec, triage)
 tools/github/<skill>/   — skills that need gh / a GitHub repo
 tools/linear/<skill>/   — skills that need a Linear workspace
-tools/external/<skill>/ — vendored third-party skills; frontmatter names the upstream commit
 hosts/            — host adapter notes + Codex pointer generation
 project-template/ — what a consuming project provides (stack.yml + onboarding)
 bin/              — install, check-stack, resolve-identities
@@ -49,9 +48,7 @@ stack: 2                        # config schema version
 project: <slug>
 scope_doc: <path|null>          # scope/priority contract — roles, spec, triage, next
 workspace_contract: <path|null> # Linear workspace rules — tools/linear
-issue_prefix: <PREFIX|null>     # e.g. OGUR — session-titles, next, pr-label-sweep
-issue_graph:                   # local roadmap visualization — issue-graph
-  config: <path|null>          # JSON viewer binding; absolute or relative to consuming repo
+issue_prefix: <PREFIX|null>     # e.g. ACME — session-titles, next, pr-label-sweep
 gates:                          # `lint` + `test` are the two any skill may assume.
   lint: <cmd|null>              # must pass before any commit/push claim
   test: <cmd|null>              # fast suite
@@ -62,7 +59,8 @@ review_gate:
   skill_path: <path|null>       # project "prove the bug" review skill (e.g. review-engine)
   scope: <glob|null>            # diff paths that trigger it
 review_model:                   # which model reviews, and how hard — pr-loop only
-  slug: <model-slug|null>       # passed to `codex exec -m`
+  slug: <model-slug|null>       # ordinary first review and fallback for follow-ups
+  followup_slug: <model-slug|null>  # after a submitted Codex review
   effort: <low|medium|high|xhigh|max|null>
   escalated_slug: <model-slug|null>  # first-review model when a risk trigger fires
   escalate_above_lines: <int|null>  # optional raw changed-line trigger
@@ -77,7 +75,7 @@ claude_review_model:             # Claude review rounds only; no Codex flags
   effort: high                  # null/missing → high
 ci:
   checks: <required|all|none>   # PR checks /pr-loop needs green before CLEAN
-  defer: null                 # optional --defer-ci protocol; see pr-loop reference
+  defer: null                 # configuring this enables deferred CI in pr-loop
 identities:
   maintainer: <gh-login|null>   # human owner: opens PRs, governs, merges
   reviewer: <gh-login|null>     # review agent; Codex by default
@@ -86,25 +84,17 @@ protected_branches: []          # fnmatch globs (`demo/*`) matched against the
                                 # branch name; triage may never propose CLOSE for one
 role_appendix_dir: <path|null>  # per-role project appendices (traps, factories, gates)
 spec_output_dir: <path|null>
+triage_output_dir: <path|null>  # optional directory for /triage reports
 pr_labels:                      # pr-label-sweep only
   rules: []                     # each: label + any of linear_project, linear_label,
                                 # paths (fnmatch), text (regex); a rule fires on ANY match
-wave:
-  selection_limit: 12            # batch-size bound; independent of process limits
-  execution_mode: legacy         # streaming is an explicit experimental opt-in
-  worker_concurrency: 3          # planners and ticket controllers
-  test_concurrency: 1            # cooperative host-wide local-test permits
-  max_review_rounds: 3           # announced default when missing/null
-  review_concurrency: 1          # announced default when missing/null
-  contract_dir: <path|null>      # required for shared literals in published-graph waves
 ```
 
-`issue_graph.config` points to the JSON viewer binding described in
-`tools/linear/issue-graph/references/binding.md`. A saved host-local binding at
-`${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/issue-graph.json` also supplies
-the installation and workspace mapping when this key is unset. Opening and
-inspecting an existing viewer need no tracker access; refresh needs fresh Linear
-reads and the indexed roadmap.
+**Triage output.** If `triage_output_dir` is missing or null, `/triage` writes to
+`${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/` using the configured
+`project` slug. An explicit path is absolute or relative to the consuming repo
+root. Set it to `docs/triage` to keep proposals in the repo. The setting is
+independent of `spec_output_dir` and the Linear project filters.
 
 **Host-local identities.** Anywhere a skill says `identities.*`, it means the login
 for this machine: the tracked block, unless
@@ -140,18 +130,19 @@ to the account that wrote them and the loop ledger to the machine, so run one PR
 from one machine. Another machine's review does not satisfy `/triage` or `/pr-loop`
 here, because each checks the review's author against its own `identities.reviewer`.
 
-`review_model` and `claude_review_model` use announced defaults rather than
-refusing. The reason is the asymmetry: an unset gate command silently passes a check that
-never ran, while an unset review model can safely use a documented, pinned
-default rather than inheriting the host's interactive setting. Refusing there
-would cost more than defaulting. The default is `gpt-6.2-sol`/`high`. On the
-first review of a PR,
-configured risk triggers select `gpt-6.2-astra`/`high`; later heads return to
-the base lane unless `--model` explicitly pins Astra. Raw size triggers are
-disabled by default because generated data and fixtures can inflate them.
-`--model gpt-6-luna --effort high` is the economy override. The skill states
-the resolved model, effort, and where each came from in its report, so the
-default is never silent.
+`/pr-loop` uses documented defaults for missing `review_model` and
+`claude_review_model` settings. It pins and reports the model, effort and source
+for each paid round. The first Codex review defaults to `gpt-6.3-astra`
+at `high`. A configured path or size trigger selects `escalated_slug` and
+`escalated_effort` (defaults `gpt-6.3-astra` and `xhigh`) on that review only.
+Raw size triggers default to disabled because generated files can skew counts.
+
+After a submitted Codex review by the configured reviewer, follow-ups use
+`followup_slug` and the ordinary `effort`. A missing or null `followup_slug`
+inherits an explicit `slug` so existing project pins still apply. If both are
+unset, follow-ups use `gpt-6.2-sol`. The ordinary effort defaults to `high`.
+`--model` and `--effort` override their respective settings for every round.
+Use `--model gpt-6-luna --effort high` for an economy pass.
 
 The review skills share `tools/github/pr-loop/references/routing.md`: resolve
 implementation from complete commit attribution, with a legacy bot-opener
@@ -163,8 +154,8 @@ configuration. The implementation host controls fixes; host mismatch blocks
 without automatic delegation. Claude settings never inherit review_model or
 --fast. Review reuse requires account, actual engine and exact head evidence.
 
-**Missing-key policy — never silently default.** A skill that needs a key and
-does not find it either asks the user (interactive judgment calls) or refuses
+**Missing-key policy — never silently default.** Apply the documented defaults
+for optional settings. A skill missing a required key either asks the user (interactive judgment calls) or refuses
 with the exact key name (gates, identities and `ci.checks` always refuse — a
 gate that defaults open is not a gate).
 
@@ -176,28 +167,6 @@ UNKNOWN with an evidence hold; it can retain unrelated scope facts. It never
 invents an identity, CI mode, successful gate or merge permission. This exception
 does not apply to review, implementation, publication or merge procedures,
 which continue to refuse their required missing identities/gates/CI mode.
-
-`wave.selection_limit` defaults to 12 and must be a positive integer. It bounds
-batch size without silently clamping requests to five. Shared selection assesses
-plan and build separately; this limit does not authorize concurrent full tests.
-
-`wave.execution_mode` defaults to `legacy`; `streaming` opts in to early review
-and final-head agreements. `worker_concurrency` defaults to 3 and
-`test_concurrency` to 1, both positive integers. These separately bound ticket
-controllers and cooperative host-local gate commands. Streaming review permits
-cover paid reviewer processes only, releasing capacity during fixes and CI.
-See wave's `references/execution.md` for enforcement and rollout limits.
-
-`wave.max_review_rounds` missing/null defaults to 3, announced: observed later
-rounds addressed interactions among earlier fixes, so a bounded three-round run
-leaves further decisions human. `wave.review_concurrency` defaults to 1,
-announced, because concurrent reviewer processes share an account quota window.
-Both must be positive integers. `wave.contract_dir` has no project-neutral
-default; missing/null with shared literals refuses naming that exact key for
-published graphs. Explicit local-graph waves retain agreements in the approved
-plan handoff and need no contract directory or separate contract PR.
-These defaults bound work rather than invent evidence; gates and identities
-continue to refuse when absent.
 
 ## 3. Skill file anatomy
 
@@ -247,9 +216,10 @@ which merely requests.
 
 The stack inherits the gate philosophy it was extracted from: agents that
 decide default to **no**; evidence outranks narrative; a merged PR is not gate
-evidence; activity metrics (commits, LOC, PR count) are never scores. gstack's
-auto-decide pipeline shape (autoplan/ship) is deliberately absent — the
-constraint this stack preserves is something empowered to decline.
+evidence; activity metrics (commits, LOC, PR count) are never scores.
+Only explicit authorization for a named batch of two or three `/next` tickets
+delegates plan, review and merge decisions to `/orchestrate`. Selection and
+dispatch alone grant no merge permission. `/land` stops at the PR.
 
 ## 7. Versioning
 
@@ -267,8 +237,8 @@ instructions point to the router so new routes have one owner.
 
 `python3 bin/check-docs` verifies catalog coverage, canonical HTML card links,
 the HTML header version against `VERSION`, inline Markdown links/images, and
-HTML link attributes, including anchors outside code examples. It skips
-vendored documents and does not fetch external URLs or prove the semantics of shell commands, CI gates,
+HTML link attributes, including anchors outside code examples. It does not fetch
+external URLs or prove the semantics of shell commands, CI gates,
 host restrictions, or Mermaid diagrams. `python3 bin/check-stack` includes this
 check and its regression cases alongside the skill, script, and workflow gates.
 Review operational claims against their owning contract and verify changing

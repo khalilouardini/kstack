@@ -1,6 +1,6 @@
 ---
 name: qa
-version: 0.1.1
+version: 0.1.2
 description: Turns an in-scope feature into acceptance criteria that are runnable checks — each naming the exact command or test that decides it — plus a per-criterion false-positive definition and an explicit Human-judgement section for what genuinely cannot be executed. Refuses any criterion with no execution path. Use when asked to "write the acceptance criteria", "how would we know this works", "definition of done", or when /spec runs its last gate. (kstack)
 ---
 
@@ -120,7 +120,7 @@ has told you nothing about the change under review.**
 ### Frontend acceptance includes reviewer-visible evidence
 
 For UI work, include a localhost demo and/or screenshot eval under the physical
-stack root's `ORCHESTRATION.md` **Frontend review evidence** contract. Name the
+stack root's [frontend evidence contract](../docs/frontend-review-evidence.md). Name the
 changed states/viewports, observable pass rubric, setup/navigation/capture steps,
 evidence destination and producer/reviewer. Choose a demo when still images
 cannot prove an interaction. Carry this criterion into each frontend ticket;

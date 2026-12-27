@@ -11,7 +11,6 @@ checkout's installer and adapters; a host may support features beyond it.
 | Kstack hook registration | skill frontmatter registers `PreToolUse` | installer writes no hook configuration |
 | Enforcement of `careful` / `freeze` | hook-enforced | **prompt-level in this integration** |
 | Tool vocabulary in prose | named tools (`Read`, `Bash`, …) resolve | name the capability, not the tool |
-| Workflow tool | Claude Code only; `/wave` runs the graph | absent; `/wave plan` runs A1 selection only and says the graph did not run; build refuses |
 | Regeneration needed after an edit | no | yes, whenever frontmatter changes; body edits remain live |
 
 ## Install
@@ -81,10 +80,15 @@ installed CLI help/auth and submitted GitHub review evidence. Host permissions
 are inherited; unavailable CLI/auth or denied actions block without bypasses or
 fallback self-review. The reviewer no-write boundary remains prompt-level.
 
-This capability does not add a Workflow tool to Codex. Native /wave build in
-Codex remains unavailable; that needs a separate execution backend. Update the
-canonical source and regenerate adapters only after merge via the normal
-installer/update-stack flow, then re-read skills in active sessions.
+## Optional batches in Claude Desktop
+
+For two or three explicitly authorized `/next` tickets, the
+[batch parent](../tools/linear/orchestrate/SKILL.md) must be able to verify,
+message and resume the same child sessions. If these capabilities are
+unavailable, stop the batch and report the missing capability. Standalone
+selection, dispatch and cross-model review remain available under their own
+requirements. The parent coordinates by prompt. Neither adapter installs a
+background worker.
 
 ## Hooks — the one difference that changes a guarantee
 

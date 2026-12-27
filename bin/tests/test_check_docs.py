@@ -39,7 +39,7 @@ const SKILLS = [
 
     def test_new_skill_requires_all_overviews(self):
         self.overview()
-        self.write("tools/external/new/SKILL.md", "# New\n")
+        self.write("tools/github/new/SKILL.md", "# New\n")
         errors = DOCS["check_catalog"](self.root)
         self.assertEqual(len(errors), 3)
         self.assertTrue(all("missing /new" in e for e in errors))

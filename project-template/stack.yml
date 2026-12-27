@@ -11,8 +11,8 @@
 # review comment posted under the wrong identity is not fixable by a retry.
 #
 # `null` and "key absent" mean the same thing: not configured. Leaving a key
-# null is a supported state, not a broken one — it turns off the skills that
-# need it and leaves the rest working.
+# null disables features that require a value. Optional settings with documented
+# defaults use those defaults instead.
 
 stack: 2                 # config schema version. Bump only when the schema itself changes.
 project: <slug>          # REQUIRED. Short slug for this repo. Names the per-project
@@ -38,14 +38,6 @@ workspace_contract: null         # e.g. docs/product/tracker-contract.md
 # (tracker rules).
 # null → session-titles falls back to PR numbers only.
 issue_prefix: null               # e.g. ACME  → matches ACME-123
-
-# Local issue-graph viewer binding. Paths may be absolute or relative to the
-# consuming repo; use project-template/issue-graph.json as the format example.
-# A host-local binding saved under KSTACK_STATE/projects/<project>/issue-graph.json
-# also works, keeping machine-specific paths out of Git. No installation or
-# background synchronization is enabled by this block.
-issue_graph:
-  config: null
 
 # The commands this repo considers authoritative. Skills run YOUR commands and
 # never infer one from the file tree — an inferred gate that passes proves
@@ -78,28 +70,25 @@ review_gate:
 # review agent runs on, not the account it posts under — that is
 # `identities.reviewer`, below.
 #
-# The loop always pins a model and effort. A missing block uses the documented
-# Sol/high defaults rather than inheriting the host's interactive settings.
-#
-# Normal lane: Sol/high. Use --model gpt-6-luna --effort high for a lower-cost
-# pass. Astra/high is reserved for the first review of a PR when a configured
-# risk trigger fires, or for an explicit --model gpt-6.2-astra invocation.
-# Follow-up heads use Sol/high even if the same risk path remains in the PR.
+# The first Codex review uses Astra/high. A configured risk trigger raises it
+# to Astra/xhigh. Follow-ups use Sol/high even if the same path still matches.
+# Use --model gpt-6-luna --effort high for a lower-cost pass.
 # Raw changed-line/file counts include generated data and fixtures, so both
 # size triggers are disabled by default. Add project-specific high-risk paths
 # or opt into a size threshold deliberately.
 #
-# null on any key → pr-loop uses the documented default shown here and says so
-# in its report. This block never refuses: an unset review model can use a
-# pinned default rather than inheriting an unknown host setting.
+# A missing block uses the defaults below. If followup_slug is missing or null,
+# follow-ups inherit an explicitly configured slug, falling back to Sol when
+# both are unset. The loop reports the model and effort for every paid round.
 review_model:
-  slug: gpt-6.2-sol              # normal independent-review lane
-  effort: high                   # low | medium | high | xhigh | max
-  escalated_slug: gpt-6.2-astra  # first review only, when a risk trigger fires
+  slug: gpt-6.3-astra           # ordinary first review
+  followup_slug: gpt-6.2-sol    # after a submitted Codex review
+  effort: high                  # ordinary first review and follow-ups
+  escalated_slug: gpt-6.3-astra # first review only, when a risk trigger fires
   escalate_above_lines: null    # optional; raw additions + deletions
   escalate_above_files: null    # optional; changed-file count
   escalate_paths: []            # project-specific fnmatch globs; [] disables
-  escalated_effort: high
+  escalated_effort: xhigh
 
 # Map the configured accounts to actual engines, never infer from login names.
 # Missing/null retains the legacy default. Roles swap for Codex implementation.
@@ -121,7 +110,7 @@ claude_review_model:
 # null → /pr-loop refuses.
 ci:
   checks: null                   # required | all | none
-  # Optional /pr-loop --defer-ci; null leaves ordinary CI unchanged.
+  # Configuring this enables deferred CI for /pr-loop. Null uses ordinary CI.
   # Set only after creating the ci:hold label and adopting the workflow protocol
   # in tools/github/pr-loop/references/deferred-ci.md. Example:
   # defer:
@@ -160,6 +149,11 @@ role_appendix_dir: null          # e.g. .agents/appendices
 # null → spec asks once where to write, and does not guess a directory.
 spec_output_dir: null            # e.g. docs/product/specs
 
+# Where /triage writes proposals. Missing or null uses
+# `${KSTACK_STATE:-$HOME/.kstack}/projects/<project>/triage/`.
+# Set a repo-relative path to keep reports in the project, or an absolute path.
+triage_output_dir: null          # e.g. docs/triage
+
 # Which GitHub labels pr-label-sweep adds to open PRs, and when. Each rule names
 # one existing repo label; it fires when ANY of its matchers matches:
 #   linear_project — the linked issue's project (needs issue_prefix + tracker MCP)
@@ -175,13 +169,3 @@ pr_labels:
   #   paths: ["src/server/**"]
   # - label: MVP-2
   #   linear_project: ["Road to MVP-2"]
-
-# Missing/null rounds and concurrency use announced defaults, not host settings.
-wave:
-  selection_limit: 12  # explicit batch bound; independent of local test concurrency
-  execution_mode: legacy  # opt in to streaming only for the bounded pilot
-  worker_concurrency: 3  # active planners/ticket controllers, independent of batch size
-  test_concurrency: 1  # cooperative host-wide expensive local gate permits
-  max_review_rounds: 3  # three bounds unattended review; later rounds address fix interactions
-  review_concurrency: 1  # reviewer processes share one account quota window
-  contract_dir: null  # published graphs: required for shared-literal PRs; local graphs use the plan handoff

@@ -1,6 +1,6 @@
 ---
 name: review-comments
-version: 0.7.1
+version: 0.8.0
 description: Find unanswered PR feedback, make the warranted code fixes, and reply under the configured implementer identity using a per-command token that never switches global gh state. Use when asked to "answer the review comments", "reply to the review", "address the PR feedback", or "/review-comments [PR#]". (kstack)
 ---
 
@@ -10,31 +10,9 @@ description: Find unanswered PR feedback, make the warranted code fixes, and rep
 
 An open PR carries review feedback — inline threads, review summaries, or
 conversation comments — that needs answering, and the fix-plus-reply should land
-under the project's implementer identity. Invoke as `/review-comments [PR#] [--implementation-engine codex|claude] [--any-author] [--test-slots N] [--accept-graph-update <PR#>]... [--local-graph]` (defaults
+under the project's implementer identity. Invoke as `/review-comments [PR#] [--implementation-engine codex|claude] [--any-author] [--test-slots N]` (defaults
 to the current branch's PR). Not for initiating reviews, resolving threads, or
 changing PR state — see "What this skill is NOT for".
-
-## Graph publication before implementation fixes
-
-For feedback on Linear-linked implementation, before edits/commits/pushes follow
-`tools/linear/linear-roadmap/references/publication-gate.md` from the physical
-stack root. Audit the PR's selected units and relevant dependency closure against
-fresh main/live sources before fixes. Unrelated missing tickets remain coverage
-warnings. Bounded local maintenance reconciliation is allowed with main SHA,
-live evidence and exact delta retained in the PR; scope/dependency/release/human
-changes require reviewed publication or an explicitly accepted reviewed graph PR.
-Read-only feedback lookup remains allowed. Carry the audit and explicit flags
-into land; every transition refreshes evidence, with no inherited bypass.
-
-
-Accept `--local-graph` under the shared publication gate's **Explicit approved local graph**
-procedure. It replaces graph publication with fresh local indexed validation and
-candidate/closure admission; scope, native blockers, evidence, human decisions
-and plan/merge approvals remain mandatory. Forward this invocation's explicit
-flag and canonical owner/index/manifest pins through composed execution skills.
-Recheck the owner files before writes; never substitute an older dispatch-worktree
-copy. Changed pins require a new plan. Reject repeated local flags and mixed
-local/PR graph sources. No graph publication or extra tracker writes are granted.
 
 ## Configuration — read `.agents/stack.yml` first
 
@@ -231,16 +209,19 @@ and run **each** configured lint and test command through the canonical physical
 stack root's `core/land/bin/with-slot --group local-tests --limit N --
 <shell> -c <exact-command>` from the verified PR worktree. Release the permit
 between commands and before review or CI waits. Do not silently fall back to
-bare gate commands. Exit 75 means the permit wait expired before that gate ran:
-report a retryable queue delay, push and reply nothing, then recheck branch and
-head before any later retry. Exit 78 with `with-slot: refused:` on stderr
+bare gate commands. Exit 75 with `resource slot wait expired:` on stderr
+means the wait expired before that gate ran. Report a retryable queue delay,
+push and reply nothing, then recheck branch and head before any later retry.
+Exit 78 with `with-slot: refused:` on stderr
 means permit setup or command launch failed before the gate ran. Stop, push and
 reply nothing, and correct that setup error before retrying; this does not
 consume the single gate repair attempt. Require both the diagnostic and status:
-a child command may itself return 78. Without `--test-slots`, use the normal gate above.
+a child command may itself return 75 or 78. Without `--test-slots`, use the
+normal gate above.
+
 For frontend fixes, refresh the affected localhost demo and/or screenshots
-following the physical stack root's `ORCHESTRATION.md` **Frontend review evidence**
-contract. Update ticket/PR evidence links and state their evaluated revision and
+following the [frontend review evidence contract](../../../docs/frontend-review-evidence.md).
+Update ticket/PR evidence links and state their evaluated revision and
 result in the replies and final summary. Keep unaffected evidence; do not claim
 refreshed UI verification when demo/capture execution was blocked. Tests and CI
 alone cannot close the visual acceptance gap. This is **prompt-level**.
