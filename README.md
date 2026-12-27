@@ -2,7 +2,7 @@
 
 # kstack
 
-A shared harness for Claude Desktop, Codex and Google Antigravity with 27
+A shared harness for Claude Desktop, Codex and Google Antigravity with 28
 installable skills and four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
