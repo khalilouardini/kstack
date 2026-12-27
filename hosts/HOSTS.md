@@ -1,7 +1,55 @@
-# Hosts — what differs between `claude` and `codex`
+# Host integration
 
-Two hosts run this stack. This file describes the integration provided by this
-checkout's installer and adapters; a host may support features beyond it.
+## Managed installation on macOS
+
+Use `bin/kstack-sync install` once, followed by `~/.kstack/bin/kstack-sync enable`.
+This trusts the maintainer of GitHub main to supply code, including the
+validation scripts run as your user. Requires Git with unattended access to
+the origin, Python 3.10+ and Node for the complete gate. The per-user agent
+`local.kstack.sync` runs on login and every 300 seconds while logged in.
+It checks the upstream SHA, clones a changed main into staging, requires
+fast-forward ancestry and a clean tree, runs `python3 bin/check-stack` and
+checks main again. One symlink selects the validated release. Failed checks
+leave the last working version available. Releases are retained locally.
+Development branches and other Git worktrees are independent.
+
+| Host | Personal skills | Personal instructions with `--share-instructions` |
+|---|---|---|
+| Claude Code | `~/.claude/skills` | `~/.claude/CLAUDE.md` |
+| Codex | `~/.agents/skills` | `~/.codex/AGENTS.md` |
+| Antigravity App and CLI | `~/.agents/skills` | `~/.gemini/AGENTS.md` |
+
+Links resolve to one skill directory for each name. Roles and helper scripts
+come from `~/.kstack/current`. Older releases use a managed `/update-stack`
+adapter so a repair cannot run the old in-place procedure. Only Claude Code
+uses the skill's hook frontmatter here. Other hosts get prompt-level guidance
+and use their own tools and permissions. Existing host settings, including
+disabled skills, remain in effect. Restart a session if it cached an old path.
+Standalone Antigravity IDE and cloud environments require separate setup.
+
+### Migration and maintenance
+
+- To migrate a manual installation, pass `--adopt "$(cat ~/.kstack/stack-root)"`
+  on install. Only exact Claude links and matching generated Codex pointers
+  qualify. Custom files or conflicting names stop the migration.
+- With `--share-instructions`, read the existing personal files first. Their
+  combined text applies to all three hosts. Originals and adopted adapters
+  move to a private directory under `~/.kstack/backups`. Edit the shared
+  `~/.kstack/AGENTS.md` directly. Keep host-only permissions in host settings.
+- `~/.kstack/bin/kstack-sync status` verifies the release and links and reports
+  the last attempt. Counts describe installed files. Check the host UI for
+  enabled skills. `sync` checks GitHub immediately and repairs missing links.
+  Inspect `~/.kstack/last-sync.json`, `sync.log` and `failed-check.log` on failure.
+- To pause across logins, use
+  `launchctl bootout gui/$(id -u)/local.kstack.sync` and move
+  `~/Library/LaunchAgents/local.kstack.sync.plist` outside LaunchAgents.
+  Run `~/.kstack/bin/kstack-sync enable` to recreate it and resume.
+- The controller at `~/.kstack/bin/kstack-sync` is installed separately from
+  the skills. To upgrade the controller itself, review the new script and
+  install it with `install -m 700 bin/kstack-sync ~/.kstack/bin/kstack-sync`.
+  Keep a copy of the prior script until the next successful check.
+
+## Manual installation for Claude Code and Codex
 
 | | `claude` (Claude Code) | `codex` (Codex CLI) |
 |---|---|---|
@@ -13,7 +61,7 @@ checkout's installer and adapters; a host may support features beyond it.
 | Tool vocabulary in prose | named tools (`Read`, `Bash`, …) resolve | name the capability, not the tool |
 | Regeneration needed after an edit | no | yes, whenever frontmatter changes; body edits remain live |
 
-## Install
+### Manual installers
 
 **`claude`** — `bin/install` creates one symlink per skill from
 `~/.claude/skills/<name>` to the canonical directory (`core/<name>/`,
@@ -43,7 +91,7 @@ destination is a separate implementation change.
 Project skills take precedence under kstack's routing policy. Codex can display
 duplicate names, so explicitly select or read the project contract when both exist.
 
-## Refresh after a merge
+### Manual refresh after a merge
 
 Invoke `/update-stack` to update the recorded root in
 `${KSTACK_STATE:-$HOME/.kstack}/stack-root` from the remote default branch and
