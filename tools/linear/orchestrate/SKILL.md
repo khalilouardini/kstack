@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-version: 0.3.0
+version: 0.4.0
 description: Coordinate an explicitly authorized two- or three-ticket /next batch in the Claude Desktop parent through plan checks, independent review, deferred CI and ordered merges. Use when asked to "orchestrate this batch", "resume the launched batch", or "/orchestrate". (kstack)
 ---
 

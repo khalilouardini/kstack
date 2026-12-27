@@ -26,6 +26,35 @@ equivalent work; do not create a second implementation issue for another project
 interest. Update existing records only when in scope; preserve their unrelated
 text, labels, owners, states and relationships.
 
+## Delivery sections and read-back
+
+For each delivery key use the [contract fields](evals.md#delivery-contracts).
+Run the following from the physical creator skill directory. The CLI is
+offline. Supply actual full Markdown descriptions through the Linear tools.
+
+```bash
+python3 bin/check-evals "$plan" --for-publication --render "$key"
+python3 bin/check-evals "$plan" --for-publication --check-body "$key" "$body_path"
+```
+
+Insert the rendered block intact before Evals. Check the complete proposed
+body before writing, then check the freshly retrieved body after each write.
+A dry run checks proposed bodies only. Preserve code fences. Compare all
+other fields separately. On mismatch show the expected and actual difference
+and stop with PARTIAL. Never regenerate expectations from the saved body.
+
+Resolve local keys through the ledger. When an ID becomes available replace
+the key consistently in the ticket index, requirements and consumer rows,
+render again and verify the final bodies under the authorized ledger.
+If a second write is needed, include it in that ledger before starting.
+
+**Standalone delivery issues** from feature intake or review follow-ups
+use `--contracts-only` in place of `--for-publication` on both commands.
+Supply a v2 inventory of only the affected delivery issues with their
+keys, kinds, contracts, SHA and requirements. This skips eval validation.
+Keep the owning workflow's acceptance and evidence checks. Never use this
+mode to publish a roadmap.
+
 ## Dependency order and verification
 
 1. Create/reuse an initiative only when the requested outcomes actually need

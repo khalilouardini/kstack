@@ -1,6 +1,6 @@
 ---
 name: linear-roadmap-create
-version: 0.3.0
+version: 0.4.0
 description: Create complete Linear roadmaps with measurable evals on every ticket and aligned MVP scope and architecture decisions. Use when asked to "create a roadmap in Linear", "build a new Linear roadmap", or "/linear-roadmap-create BRIEF [--dry-run]". Searches existing work, verifies writes and resumes partial runs. Does not authorize implementation or release. (kstack)
 ---
 
@@ -89,22 +89,33 @@ Prepare one durable local plan at the consuming repo's established roadmap path
   unknowns are not commitments. Resolve conflicting gates before affected work
   can be admitted.
 
-Store the same ticket eval contracts in a JSON artifact with a `tickets` array
+Before compressing the brief into ticket prose, extract each consumer's
+requirements into the coverage matrix. Read the upstream code at the
+current remote default SHA. Record missing capabilities and the decision or
+implementation that would supply them. Draft the three delivery sections
+from the producer's perspective and reconcile both directions against the
+source. Keep every independently dispatched issue, including supporting
+issues that share a roadmap outcome, under its own key.
+
+Store the same evals, requirements and delivery contracts in a v2 JSON artifact
 using [references/eval-example.json](references/eval-example.json). Resolve this
 skill's physical directory (Codex: the canonical path in its generated pointer;
 Claude: the installed symlink target), then run:
 
 ```bash
-python3 <physical-skill-directory>/bin/check-evals <absolute-eval-plan.json>
+python3 <physical-skill-directory>/bin/check-evals <absolute-eval-plan.json> --for-publication
 ```
 
-Read the exit code and repair every structural error before publishing tickets.
+Use publication mode even for dry runs and extensions. Validate the proposed
+inventory in scope. Leave historical plans intact. Repair errors before writes.
 Then review semantic quality: input representativeness, meaningful thresholds,
 negative controls, gate coverage and feasibility. The checker enforces required
 fields, explicit frontend classification and a linked demo/screenshot eval for
-each frontend ticket in its supplied list. It cannot prove
-that the inventory is complete, the eval is useful, approval exists, or an eval
-passed. Those checks and all write restrictions are **prompt-level**.
+each frontend ticket in its supplied list. It compares declared interfaces
+against the supplied matrix and checks rendered sections on read-back.
+Verifying coverage against the brief, reading the code, judging eval quality,
+checking approvals and confirming actual results remain **prompt-level**,
+as do all write restrictions.
 
 ## Reconcile documents and persist
 

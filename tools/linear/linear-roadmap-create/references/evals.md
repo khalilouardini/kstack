@@ -30,6 +30,47 @@ not placeholders or links to an unspecified future eval. A shared protocol may
 be referenced by exact section/version, but each ticket still states its own
 inputs, claim and pass condition. Future implementation has no PASS result yet.
 
+## Delivery contracts
+
+Use `schema_version: 2` and the full lowercase remote default commit as
+`main_sha`. The [example](eval-example.json) uses illustrative values.
+Delivery kinds are `unit`, `implementation`, `contract`, `doc`, `documentation`
+and `eval-infrastructure`. This includes an ADR, a sole implementation
+parent or code that builds an evaluator. Pure `group`, `container`,
+`decision`, `research`, `eval` (execution only) and `release` records
+retain the eval and frontend checks. Classify mixed work as delivery.
+
+First extract the consumer's exact needs from the source and acceptance.
+Put one row per producer/consumer pair in the root `requirements` array.
+Give it `producer` and `consumer` keys, a precise `source` citation and
+`interfaces`, an object mapping each name to its type, nullability,
+allowed values or observable output. Include document outputs. Use an
+empty array only without such pairs. Resolve references outside this
+inventory against live tickets and list their IDs in `external_consumers`.
+
+Independently draft these arrays on each delivery ticket. Keep each value
+on one line. The checker renders the headings in this order.
+
+- **Upstream seams** (`upstream_seams`). Each `source` cites a module and
+  symbol or merged PR. Give its observed `invariant` and `availability`.
+  Use `verified` only after reading that revision. For `unavailable` name
+  the missing capability and its `prerequisite`. Record which stage it
+  blocks in the dependency table. A draft schema cannot supply live data.
+- **Downstream consumers & required fields/interfaces** (`downstream_consumers`).
+  Each row names a `consumer` and the `interfaces` the producer will deliver.
+  Include the next one or two tickets and every additional required
+  consumer. Compare the exact maps with the matrix. Resolve omissions and
+  conflicts at the cited source before changing either side.
+- **Hard scope fence (OUT of this ticket)** (`out_of_scope`). Name what to
+  `exclude` and the consumer or decision to wait `until`. Require at least
+  one specific exclusion, including for documentation.
+
+Only a genuine root or terminal ticket may replace the corresponding first
+or second array with `{"none_because": "concrete reason"}`. Never use this
+for a missing producer or unread consumer. The default checker still reads
+unversioned archives under the prior eval rules with a warning. Unknown
+versions and unrecognized v2 kinds fail.
+
 ## Frontend review evidence
 
 During roadmap creation, give every ticket a `frontend` boolean in JSON and

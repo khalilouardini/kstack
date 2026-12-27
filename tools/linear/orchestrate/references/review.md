@@ -85,6 +85,10 @@ Keep follow-ups in the source project's backlog under its workspace contract.
 Search all states by project, PR, path and root cause. Reuse existing issues,
 otherwise file one bounded issue per distinct cause with evidence links,
 severity, impact, reproduction, expected behavior and a regression test.
+For new or amended implementation, contract and documentation follow-ups,
+apply the [standalone delivery checks](../../linear-roadmap-create/references/linear-writes.md#delivery-sections-and-read-back)
+to proposed and saved bodies. A follow-up can depend on the reviewed PR
+only as an unavailable prerequisite until verified on the default branch.
 Verify team, project and status IDs, record each mutation, write once and read
 back links and relations. Query uncertain writes before retrying. Never file
 disproved findings, postpone prerequisites or expand this batch.
