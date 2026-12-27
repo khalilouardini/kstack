@@ -72,6 +72,26 @@ class InstallationStatus(unittest.TestCase):
         self.assertFalse(result['complete_machine_audit'])
         self.assertIn('does not fetch', result['source']['freshness'])
 
+    def test_managed_hosts_share_links_and_detect_duplicates(self):
+        self.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+        release = self.state / 'releases/one'
+        release.mkdir(parents=True)
+        (release / 'source').symlink_to(self.root)
+        (self.state / 'active').symlink_to(release)
+        (self.state / 'current').symlink_to(self.state / 'active/source')
+        (self.state / 'stack-root').write_text(str(self.state / 'current'))
+        shared = self.home / '.agents/skills'
+        shared.mkdir(parents=True)
+        for name, path in self.canonical.items():
+            (shared / name).symlink_to(path.parent)
+        self.assertIn('duplicate host entry', self.audit()['hosts']['codex']['issues'][0]['reason'])
+        (self.codex / 'skills').rename(self.codex / 'retired')
+        result = self.audit()
+        self.assertEqual(result['shared_status'], 'CURRENT')
+        self.assertEqual(result['hosts']['antigravity']['current'], 2)
+        (shared / 'example-one').unlink()
+        self.assertEqual(self.audit()['shared_status'], 'NEEDS_ATTENTION')
+
     def test_dirty_source_does_not_certify_current(self):
         (self.root / 'uncommitted.txt').write_text('preserve this')
         result = self.audit()

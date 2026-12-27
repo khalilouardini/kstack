@@ -2,7 +2,7 @@
 
 # kstack
 
-A shared harness for Claude Desktop and Codex with 27 installable skills and
+A shared harness for Claude Code, Codex and Antigravity with 28 installable skills and
 four role contracts. Configure each project once, then use
 [`/stack`](router/stack/SKILL.md) to choose a workflow. The
 [visual guide](docs/skill-map.md) maps the skills and their prerequisites;
@@ -13,22 +13,25 @@ the [interactive map](docs/skill-map.html) adds search and tier filters.
 ```bash
 git clone https://github.com/khalilouardini/kstack.git ~/projects/kstack
 cd ~/projects/kstack
-bin/install --dry-run
-bin/install                      # Claude Code symlinks
-bin/install --host codex          # Codex pointer files
+bin/kstack-sync install --share-instructions
+~/.kstack/bin/kstack-sync enable
+~/.kstack/bin/kstack-sync status
 ```
 
-After shared changes merge, run `/update-stack` from any project to refresh the
-recorded canonical checkout and reinstall both hosts. `/update-stack --check`
-only audits the installation. It reports the installed SHA, host targets and
-project-local copies separately; dirty canonical checkouts stop the update.
+On macOS this installs GitHub main under `~/.kstack/current` and checks for
+updates at login and every five minutes. For an existing manual installation,
+add `--adopt "$(cat ~/.kstack/stack-root)"` to the install command. The optional
+`--share-instructions` flag combines and backs up existing personal instructions.
+Edit `~/.kstack/AGENTS.md` once for all three hosts. Review the
+[managed installation guide](hosts/HOSTS.md#managed-installation-on-macos)
+for the trust boundary, recovery steps and manual alternative.
 
 Then per project: copy [`project-template/stack.yml`](project-template/stack.yml)
 to `<repo>/.agents/stack.yml` and fill in what applies. See
 [`project-template/ONBOARDING.md`](project-template/ONBOARDING.md).
 
 Read [host support](hosts/HOSTS.md) before relying on an enforcement claim.
-The Codex pointers do not install kstack's hooks. For a minimal setup, configure
+Only Claude Code registers skill hooks in this setup. For a minimal setup, configure
 `gates.lint` and `gates.test`; add scope, tracker rules, identities, and
 `ci.checks` as the chosen workflow requires. Run `python3 bin/check-stack`
 in this repository to verify the stack and its documentation.
@@ -155,7 +158,7 @@ see [the identity configuration](CONVENTIONS.md#2-per-project-configuration--age
 | Skill | Does |
 |---|---|
 | [`/land`](core/land/SKILL.md) | Branch → gates green → atomic commits → PR. Carries the concurrent-session guards. **Stops at the PR** |
-| [`/update-stack`](core/update-stack/SKILL.md) | Refreshes the recorded shared checkout from main, reinstalls both hosts, and audits installed targets and project copies |
+| [`/update-stack`](core/update-stack/SKILL.md) | Checks or repairs the shared installation on demand |
 | [`/health`](core/health/SKILL.md) | Runs the project's own gates, scores them, reports the trend |
 | [`/delivery-retro`](tools/github/delivery-retro/SKILL.md) | Was this period fruitful vs the previous equal period — refuses activity metrics |
 | [`/weekly-report`](tools/linear/weekly-report/SKILL.md) | Weekly GitHub and Linear contributions with optional `--user` filtering, project and eval progress, and gaps against the Notion plan |

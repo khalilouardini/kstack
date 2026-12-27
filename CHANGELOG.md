@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added an optional macOS updater with validated releases, shared instructions
+  and skill discovery for Claude Code, Codex and the Antigravity App and CLI.
+
 - `/show-me N` opens a frontend PR at its exact head on localhost without sign-in and shares a verified link to the changed screen.
 
 ## 0.5.0

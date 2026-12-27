@@ -7,7 +7,9 @@ can adopt and verify before removing anything.
 
 ## 1. Install the stack
 
-Clone this repo once per machine, then install for each host you use:
+On macOS follow the [managed setup](../hosts/HOSTS.md#managed-installation-on-macos).
+Use `~/.kstack/current` as the stack root for shared roles and helpers.
+Continue at step 2. The following commands are for manual installs only.
 
 ```bash
 git clone <stack-repo-url> <stack-root>
@@ -161,9 +163,16 @@ change that breaks every other consuming project at once.
 
 ## 5. Add a routing pointer to the project instructions
 
-Routing should be ambient at session start, not something the agent has to go
-looking for. Add the following to `CLAUDE.md` for Claude Code or `AGENTS.md`
-for Codex, replacing `<stack-root>` with the absolute installed path:
+Use a tracked `AGENTS.md` for shared rules. The adjacent `CLAUDE.md` can import
+it with `@AGENTS.md` and add Claude-only guidance. See the [shared template](AGENTS.md)
+and [Claude import](CLAUDE.md). Keep project skills under `.agents/skills/` and
+link `.claude/skills` to `../.agents/skills` when that destination is free.
+For an existing Claude tree, a relative link in the opposite direction preserves
+the original paths. Check for conflicts before creating either link.
+Commit project files and relative links to make them available in new worktrees.
+Never commit personal absolute paths.
+
+For manual installations adapt this routing guidance to the recorded root:
 
 ```markdown
 ## Skill routing
