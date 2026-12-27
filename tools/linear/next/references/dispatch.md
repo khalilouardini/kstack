@@ -105,8 +105,8 @@ child can apply it from the kickoff alone. Include planning IDs. Exclude
 sequenced and merely ranked issues without kickoffs. Fix missing envelopes before
 answering. The output's usual length target never permits dropping them.
 
-Human-only actions keep their human kickoff. Active work gets its existing
-session/branch/PR resume instruction. Include dispatch §§1 and 4 rechecks
+Human-only actions keep their human kickoff. Only an `ACTIVE` disposition
+gets a session/branch/PR resume instruction. Include dispatch §§1 and 4 rechecks
 before edits and §5 before review. Never create a duplicate to satisfy this
 rule. If there is no new engineering kickoff, explicitly report
 `Dispatch: none — <human action / resume existing work / no eligible work>`.

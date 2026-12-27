@@ -19,6 +19,12 @@ that only applies to build, use `scope_build` and permit only separately
 authorized planning. Retain merge, enablement, evaluation signoff and
 release conditions at their own stage. An open native blocker still excludes planning.
 
+Active ownership prevents a duplicate start. Only an `ACTIVE` disposition
+permits resume. A failed `scope_plan` or `native` check returns `BLOCKED`,
+and missing proof returns `UNKNOWN` unless another planning check fails.
+Report the cited gap without a resume instruction. Build checks still
+apply before edits.
+
 ## Collect once, explain every candidate
 
 Use next's complete paginated project/milestone pool and existing scope filters.

@@ -71,9 +71,14 @@ Before any git or tracker write, follow the shared
    for the issue identifier or its tracker-provided branch name.
 4. Read **Upstream seams**, **Downstream consumers & required fields/interfaces**
    and **Hard scope fence (OUT of this ticket)**. Compare to the cited scope,
-   roadmap and ADRs. For legacy issues reconstruct missing sections in the
-   plan only from these sources and live dependencies. Stop on gaps,
-   contradictions or an incomplete new contract.
+   roadmap and ADRs. Legacy requires all three headings to be absent, no
+   `Delivery contract v2` marker and no v2 evidence in the roadmap or write
+   ledger. Reconstruct legacy requirements in the plan only, from those
+   sources and live dependencies.
+   Otherwise require the [rendered contract](../linear-roadmap-create/references/linear-writes.md#delivery-sections-and-read-back)
+   with all three sections exactly once and `Delivery contract v2 | default branch @ <sha>`
+   under Upstream seams. Stop on missing, duplicate, malformed or contradictory
+   content, including a lost first section. Never reconstruct a damaged v2 issue.
    - Inspect actual producers and existing interfaces at the current remote
      default branch SHA. Cite path, symbol and invariant, including what the
      producer cannot supply. Keep planned work separate from verified behavior.
@@ -86,9 +91,9 @@ Before any git or tracker write, follow the shared
 5. Run the shared selector on that issue (`requested: 1`, no pairs). Preserve
    the assessment and exact overlapping paths. Require plan eligibility before
    a new start. A build-only gap permits explicitly authorized planning only.
-   On resume verify ownership and recheck every prerequisite for
-   that stage before reconciling status or continuing in that workspace.
-   Never bypass a pending start decision because work is already active.
+   For an existing workspace require the selector's `ACTIVE` disposition
+   and recheck prerequisites for the intended stage. `BLOCKED` or `UNKNOWN`
+   stops before status reconciliation, plan publication or resume.
 
 Then classify exactly one path:
 
@@ -125,9 +130,9 @@ not proof if the read-back disagrees.
 
 ## 3. Automatically mark the truthful start
 
-After §2 proves the workspace exists, print the start ledger. Include the
-comment row for a new plan and fill its exact revision and digest before §4
-publishes. Skip unchanged writes.
+After §2 proves the workspace exists, print the status row before the status
+write. In §4, print the comment row with the exact revision and digest once
+the plan is ready and before publishing it. Skip unchanged writes.
 
 ```text
 | Issue | Field | From | To | Evidence | Reversible |
@@ -161,7 +166,8 @@ that verified child, never in its parent or a grandchild. Ordinary dispatch
 also stops for approval before any file edit.
 
 For a verified implementation child in an explicitly authorized 2–3 ticket
-`/orchestrate` batch, send the plan to the original `/next` parent. Its recorded
+`/orchestrate` batch, send the verified plan, comment link and digest to the
+original `/next` parent after publication. Its recorded
 approval of the [journal digest](../orchestrate/references/journal.md)
 for this issue, session, worktree, base and evidence satisfies this step.
 Verify the journal and parent message and recheck build eligibility before
@@ -209,7 +215,9 @@ before calling it complete; report gaps without silently rewriting acceptance.
 Planning names future evidence; it does not require screenshots before work starts.
 
 Show the plan in chat. Only the dispatcher posts the identical plan as a
-top-level Linear comment on this issue for Plan Reader. For deduplication use
+top-level Linear comment on this issue. Plan Reader is an optional external
+reviewer that can post a `## Plan Check` reply. Publication is required
+even without a reader. For deduplication use
 the SHA-256 of the ten UTF-8 lines joined with LF (no trailing newline),
 including base and revision. Scan all comment pages before choosing
 a revision or retrying an uncertain write. Reuse the latest verified plan

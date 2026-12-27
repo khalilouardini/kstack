@@ -335,8 +335,9 @@ the gating itself, and the hard read-only rule above covers it unchanged.
 ### Selecting the tracks
 
 Read active work across the repository and record ownership, dependencies and
-external overlaps using references/selection.md. A live issue gets a resume
-instruction; assignee or In Progress alone is not proof of an active session.
+external overlaps using references/selection.md. Throughout this handoff,
+only the selector's `ACTIVE` disposition gets a resume instruction. Report
+blocked or unknown work separately even when a live branch or PR exists.
 Collect complete candidate and pair assessments, including semantic conflicts;
 run `node <stack-root>/tools/linear/next/bin/select-candidates <input.json>`.
 Unknown candidate scope permits authorized read-only planning but not an
@@ -402,7 +403,7 @@ still means one paragraph per issue. Additionally:
   Recheck known blockers. State why no other track depends on this action and
   why it depends on none of them. If uncertain, sequence it. Propose a title
   for untracked work without creating the issue.
-- **Already active work** gets a resume instruction for the named branch or PR.
+- **`ACTIVE` work** gets a resume instruction for the named branch or PR.
   Do not count it as a new track.
 
 ## Agent handoff
@@ -421,7 +422,7 @@ self-contained dispatch envelope in every paste-ready kickoff paragraph.
 - With `--accept-overlap` and actual overlap, include each PR number, title,
   author and exact shared paths. Carry the [integration requirements](references/selection.md#shared-paths-and-planning-capacity)
   into each implementation kickoff. Planning lists risks only.
-- If #1 is already genuinely active, tell the agent to resume the named branch or
+- If #1 has disposition `ACTIVE`, tell the agent to resume the named branch or
   PR instead of creating a duplicate session. If #1 is non-engineering, write an
   execution kickoff for the human action; do not manufacture an agent task or a
   tracker issue.
@@ -643,8 +644,8 @@ must constrain selection. Explain the difference with cited evidence.
 - **One kickoff paragraph per issue.** Always hand off #1. Hand off a runner-up
   only when it is proven safe to run concurrently, and never combine issue
   kickoffs into one paragraph.
-- **Do not duplicate active work.** A live branch or PR gets a resume/review
-  instruction, not another agent session.
+- **Do not duplicate active work.** Resume or review an existing branch or PR
+  only for `ACTIVE`. Never launch a second writer.
 - **Every milestone-dependent field is derived.** Gate name, gate date, days
   remaining, and contract section all follow each issue's resolved milestone.
 - **Project filters form one union; authorization stays per issue.** Resolve IDs,

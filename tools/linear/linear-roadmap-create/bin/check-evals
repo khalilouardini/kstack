@@ -159,6 +159,7 @@ def contracts(plan, contracts_only):
         errors.append("external_consumers must be unique and outside the ticket inventory")
 
     matrix = {}
+    consumers = set()
     for row in rows(plan.get("requirements"), "requirements", ("producer", "consumer", "source"),
                     errors, allow_empty=True):
         producer, consumer = row["producer"], row["consumer"]
@@ -167,6 +168,7 @@ def contracts(plan, contracts_only):
             errors.append(f"{where}: expected a distinct delivery producer")
         if consumer not in tickets and consumer not in external:
             errors.append(f"{where}: unresolved consumer")
+        consumers.add(consumer)
         needs = matrix.setdefault(producer, {})
         if consumer in needs:
             errors.append(f"{where}: duplicate consumer")
@@ -184,6 +186,8 @@ def contracts(plan, contracts_only):
                 return []
             return rows(value, f"{key}.{field}", fields, errors)
 
+        if key in consumers and isinstance(ticket.get("upstream_seams"), dict):
+            errors.append(f"{key}.upstream_seams: a declared consumer must list its upstream seams")
         for item in entries("upstream_seams", ("source", "invariant", "availability"), upstream):
             state = item["availability"]
             line = f"{state} | {item['source']} — {item['invariant']}"
@@ -235,7 +239,8 @@ def matches(body, block):
     if any(lines.count(heading) != 1 for heading in headings):
         return False
     start = lines.index(headings[0])
-    return lines[start:start + len(expected)] == expected
+    end = start + len(expected)
+    return lines[start:end] == expected and (end == len(lines) or lines[end].startswith("## "))
 
 
 def main() -> int:

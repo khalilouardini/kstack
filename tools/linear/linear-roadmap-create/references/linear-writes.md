@@ -37,7 +37,9 @@ python3 bin/check-evals "$plan" --for-publication --render "$key"
 python3 bin/check-evals "$plan" --for-publication --check-body "$key" "$body_path"
 ```
 
-Insert the rendered block intact before Evals. Check the complete proposed
+Insert the rendered block intact before `## Evals`. End the OUT section at
+the closing fence. Only blank lines may precede the next level-two heading
+or the end of the description. Check the complete proposed
 body before writing, then check the freshly retrieved body after each write.
 A dry run checks proposed bodies only. Preserve code fences. Compare all
 other fields separately. On mismatch show the expected and actual difference

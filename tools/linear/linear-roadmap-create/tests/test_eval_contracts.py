@@ -185,6 +185,31 @@ class EvalContracts(unittest.TestCase):
         result = self.run_check(plan, "--contracts-only")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_matrix_consumer_cannot_claim_to_have_no_upstream(self):
+        plan = copy.deepcopy(EXAMPLE)
+        consumer = plan["tickets"][2]
+        self.assertEqual(consumer["key"], plan["requirements"][0]["consumer"])
+        plan["tickets"] = [plan["tickets"][0], consumer]
+        plan["requirements"] = plan["requirements"][:1]
+        consumer["downstream_consumers"] = {"none_because": "The status is shown directly to users."}
+        for flag in ("--for-publication", "--contracts-only"):
+            with self.subTest(flag=flag):
+                self.assertEqual(self.run_check(plan, flag).returncode, 0)
+                broken = copy.deepcopy(plan)
+                broken["tickets"][1]["upstream_seams"] = {"none_because": "Root ticket."}
+                result = self.run_check(broken, flag)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(consumer["key"] + ".upstream_seams", result.stderr)
+
+    def test_scope_fence_ends_at_next_section_or_end_of_body(self):
+        key = EXAMPLE["tickets"][0]["key"]
+        block = self.run_check(EXAMPLE, "--render", key).stdout
+        self.assertEqual(self.run_check(EXAMPLE, "--check-body", key, body=block).returncode, 0)
+        for extra in ("Also allow retries.", "```text\nAlso allow retries.\n```", "### Exceptions"):
+            with self.subTest(extra=extra):
+                self.assert_rejected(EXAMPLE, "--check-body", key,
+                                     body=f"{block}\n{extra}\n\n## Evals\nRetry once.")
+
     def test_saved_body_must_preserve_the_rendered_contract(self):
         key = EXAMPLE["tickets"][0]["key"]
         result = self.run_check(EXAMPLE, "--render", key)

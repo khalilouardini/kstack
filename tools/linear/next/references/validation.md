@@ -83,8 +83,10 @@ ranking. A missing IN line excludes G even with top tracker priority.
   an unrelated pending row. Only the applicable decision matters.
 - A merged producer supplies just one side of a required join. A consumer's
   acceptance names a field absent from the new contract. Neither case permits
-  implementation. A legacy ticket may reconstruct verified requirements in
-  the plan without changing its description. Unresolved gaps still stop.
+  implementation. Remove each heading in turn, then remove the entire first
+  section including its v2 marker. Each partial contract stops. With no
+  headings, marker or v2 record, reconstruct verified legacy requirements
+  in the plan only. Unresolved gaps still stop.
 - Compare the ten numbered lines in chat and the issue's `## Plan` comment.
   Replaying a verified write or recovering a timeout creates no duplicate.
   A changed base requires a new revision and approval. A wrong issue, lost
@@ -92,6 +94,8 @@ ranking. A missing IN line excludes G even with top tracker priority.
 - On resume place an applicable `## Plan Check` on a later reply page.
   Hold even an approved plan until resolved. A missing reply adds no wait.
   A passing check grants no approval. Repeat with an authorized batch parent.
+  Before approval expect no `plan` event. If a check arrives after approval
+  but before resume, expect no implementation message to the child.
 - Add a validator excluded by OUT. Expect correction before `/land` with
   no extra reviewer round.
 

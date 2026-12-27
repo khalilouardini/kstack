@@ -67,7 +67,8 @@ on one line. The checker renders the headings in this order.
 
 Only a genuine root or terminal ticket may replace the corresponding first
 or second array with `{"none_because": "concrete reason"}`. Never use this
-for a missing producer or unread consumer. The default checker still reads
+for a missing producer or unread consumer. A delivery ticket named as a
+consumer in `requirements` must list its upstream seams. The default checker still reads
 unversioned archives under the prior eval rules with a warning. Unknown
 versions and unrecognized v2 kinds fail.
 

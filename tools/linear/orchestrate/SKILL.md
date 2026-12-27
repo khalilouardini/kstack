@@ -42,11 +42,20 @@ for all composed skills and helpers.
 
 ## Check plans and supervise reviews
 
-- Check each exact plan against live scope, acceptance, native Linear blockers,
-  file overlap, shared interfaces, negative cases, tests and any visual eval.
-  Send revisions to the same child. Record a passing plan's digest and resume
-  that child to implement. Revalidate if the plan, base, acceptance or
-  dependencies change. Keep blocked work on hold.
+- Before recording a `plan` approval and again before resuming a child to
+  implement, independently run the read-only checks in
+  [dispatch §§1 and 4](../dispatch-implementation/SKILL.md).
+  Check live scope, acceptance, native blockers and upstream decisions,
+  including required `Pending` rows on completed gates. Verify the child's
+  published `## Plan` on the correct issue against the exact revision, base
+  and ten-line digest. Read every page of comments and threaded replies for
+  applicable `## Plan Check` findings. Hold on missing evidence, unresolved
+  findings or unmet prerequisites. No reader response is required.
+- Check file overlap, shared interfaces, negative cases, tests and any visual
+  eval. Send revisions to the same child. Include the verified comment link
+  and plan digest in the saved evidence for the [journal digest](references/journal.md).
+  Record the passing plan's journal digest and resume the same child only
+  after rechecking. Reapprove changed plans, bases, acceptance or dependencies.
 - Keep one writer per PR. Have its child run `/land`, verify the implementing
   issue link in the PR body, then run `/pr-loop <PR#> --orchestrated <journal-path>`.
   Preserve reviewer options and permits. Apply any supplied local test limit
