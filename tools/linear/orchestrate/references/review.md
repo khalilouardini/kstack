@@ -4,8 +4,9 @@
 
 Before recording `plan`, verify the child's [ten-line `## Plan`](../../dispatch-implementation/SKILL.md#one-plan-in-chat-and-linear).
 Require exact paths, overlap risks and a numeric non-test LOC ceiling on
-line `6. Files`. Check the required fields of the next 1–2 downstream tickets
-against `5. Consumers` and `7. Contract`, or verify that no dependents exist.
+line `6. Files`. For each downstream ticket named in the issue, check its
+required fields and interfaces against `5. Consumers` and `7. Contract`.
+If the plan lists no consumers, verify that no dependents exist.
 Reject incomplete plans and any deferred-milestone logic. Return rejected
 plans to the child before coding. This audit is prompt-level.
 
