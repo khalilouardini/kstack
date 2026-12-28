@@ -32,6 +32,9 @@ Never weaken permissions to get an engine working.
    Check every command and its target against local restrictions. Refuse
    conflicts, secrets, paid services or heavy gates. Never select a full
    suite. Use only trusted repositories, commands and local host settings.
+   Checks execute from the candidate commit. Include any test or lint
+   scripts that must remain unchanged in `overnight.forbidden_paths`.
+   The runner also protects configured `links` from tracked changes.
 2. Choose a fresh lowercase kebab-case slug. Record the intended base SHA
    and verify that `exp/<slug>` is new, unprotected and not the default
    branch. Leave the original checkout unchanged. Substitute real values
@@ -117,7 +120,9 @@ Never weaken permissions to get an engine working.
    Otherwise run `--preflight` with the exact launch flags. Require clean
    lint and an exact reply from a fresh process for each role. This uses
    CLI credits and tests login and output format. Commit permissions and
-   project commands still need to work at execution time.
+   project commands still need to work at execution time. Codex workers
+   inherit host permissions. If the host cannot create a local commit,
+   stop before launch. The read-only smoke test cannot prove write access.
    Print the single shell command emitted on success, with the absolute
    worktree and runner paths. Recommend Amphetamine or insert
    `caffeinate -dims` before the runner on macOS. Leave launch to the

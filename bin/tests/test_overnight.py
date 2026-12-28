@@ -48,6 +48,9 @@ if mode == "wait":
 if mode == "quota" or (audit and mode == "auth"):
     print("authentication failed" if audit else "quota exceeded", file=sys.stderr)
     sys.exit(3)
+if mode == "quota-stderr":
+    print("quota exceeded", file=sys.stderr)
+    reply("partial output")
 if audit:
     if mode == "silent":
         sys.exit(0)
@@ -64,6 +67,14 @@ if mode == "forge":
     data = json.loads(p.read_text())
     data["features"][0].update(passes=True, status="passed")
     p.write_text(json.dumps(data))
+if mode == "delete-plan":
+    Path(".overnight/features.json").unlink()
+if mode == "commit-link":
+    link = Path(".deps")
+    link.unlink()
+    link.mkdir()
+    (link / "tracked").touch()
+    git("add", "-f", ".deps/tracked")
 if mode == "branch":
     git("switch", "-qc", "main")
 if mode == "ignored":
@@ -75,6 +86,8 @@ git("add", path)
 git("commit", "-qm", "implement " + key)
 if mode == "dirty":
     Path("extra").touch()
+if mode == "auth-feature":
+    reply("Added the handler.\nUnauthorized requests now return 401.\nRate limit: 10 requests.")
 reply("done")
 '''
 
@@ -183,12 +196,37 @@ class Overnight(unittest.TestCase):
         self.assertEqual(self.states()[0]["attempts"], 0)
         self.assertEqual(self.calls.read_text().count("work"), 2)
         self.assertIn("quota exceeded", self.report())
+        report = self.report()
+        self.assertIn("--resume", self.runner(ok=False))
+        self.assertEqual(self.report(), report)
         self.runner("--resume", mode="auth", ok=False)
         self.assertEqual(self.states()[0]["status"], "ready_for_audit")
         self.assertEqual(self.calls.read_text().count("audit"), 2)
         self.runner("--resume", "--max-iters", "1", ok=False)
         self.assertTrue(self.states()[0]["passes"])
         self.assertEqual(self.calls.read_text().count("work"), 3)
+
+    def test_cli_diagnostics_are_separate_from_worker_summaries(self):
+        self.runner("--preflight")
+        self.runner(mode="quota-stderr", ok=False)
+        self.assertIn("two consecutive CLI failures", self.report())
+        self.assertEqual(self.states()[0]["attempts"], 0)
+        self.runner("--resume", "--max-iters", "1", mode="auth-feature", ok=False)
+        self.assertTrue(self.states()[0]["passes"])
+        self.assertEqual(self.states()[0]["attempts"], 1)
+
+    def test_missing_plan_and_tracked_fixture_reject_only_the_attempt(self):
+        (self.root / ".deps").mkdir()
+        self.plan.write_text(json.dumps(dict(features=self.features, links=[".deps"])))
+        self.runner("--preflight")
+        self.runner("--max-iters", "1", mode="delete-plan", ok=False)
+        self.assertEqual(self.states()[0]["status"], "needs_fix")
+        self.assertIn("worker changed features.json", self.report())
+        self.runner("--resume", "--max-iters", "1", mode="commit-link", ok=False)
+        self.assertEqual(self.states()[0]["status"], "needs_fix")
+        self.assertIn("forbidden path: .deps/tracked", self.report())
+        self.assertNotIn("audit", self.calls.read_text())
+        self.assertFalse((self.root / ".deps/tracked").exists())
 
     def test_audit_must_return_valid_verdict_and_leave_code_untouched(self):
         self.runner("--preflight")

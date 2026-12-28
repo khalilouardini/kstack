@@ -227,10 +227,23 @@ def invoke(engine, prompt, cwd, model=None, turns=None, readonly=False):
         except (ValueError, AttributeError):
             code = 1
     diagnostic = err.decode(errors="replace").strip()
-    if re.search(r"(?im)^(?:error[: ]+)?(?:quota exceeded|rate limit|authentication failed|not logged in|"
-                 r"you.ve hit your (?:usage )?limit|unauthorized|insufficient credits|429\b)", text or diagnostic):
+    # A successful worker may describe auth or rate limiting in its final message.
+    # Only use CLI diagnostics, even when the CLI also printed partial output.
+    if not code and re.search(r"(?im)^(?:error[: ]+)?(?:quota exceeded|rate limit exceeded|authentication failed|"
+                              r"not logged in|you.ve hit your (?:usage )?limit|unauthorized|insufficient credits|429\b)",
+                              diagnostic):
         code = 1
     return code, text, diagnostic
+
+
+def plan_intact(cwd):
+    copy = cwd / ".overnight/features.json"
+    expected = PLAN.read_bytes()
+    try:
+        return (not copy.parent.is_symlink() and not copy.is_symlink()
+                and copy.is_file() and copy.read_bytes() == expected)
+    except OSError:
+        return False
 
 
 def verdict(text, feature):
@@ -314,6 +327,8 @@ class Shift:
                     and (ROOT / name).exists() and not git("ls-files", "--", name)
                     and subprocess.call(["git", "check-ignore", "-q", "--", name]) == 0,
                     f"require ignored provisioned path: {name}")
+        # A tracked file under a provisioned path would collide with its symlink.
+        self.paths.extend(self.links)
         if self.run is not None:
             require(self.binding == self.run["binding"], "preflight inputs or engine flags changed")
             require(digest(PLAN) in self.seal.read_text().split(), "features.json differs from runner checkpoint")
@@ -432,7 +447,7 @@ class Shift:
                 shutil.copyfile(previous, cwd / ".overnight/previous.patch")
             prompt = self.prompt("worker", f, cwd)
             self.cli("worker", cwd, prompt)
-            if (cwd / ".overnight/features.json").read_bytes() != PLAN.read_bytes():
+            if not plan_intact(cwd):
                 self.reject(f, "worker changed features.json")
                 return
             f["head"] = git("rev-parse", "HEAD", cwd=cwd)
@@ -453,7 +468,7 @@ class Shift:
             require(git("branch", "--show-current", cwd=cwd) == self.branch
                     and git("rev-parse", "HEAD", cwd=cwd) == f["head"]
                     and not git("status", "--porcelain", "--untracked-files=all", cwd=cwd)
-                    and (local / "features.json").read_bytes() == PLAN.read_bytes(),
+                    and plan_intact(cwd),
                     "auditor modified the review checkout")
             findings = verdict(text, f)
             if findings:
@@ -475,8 +490,6 @@ class Shift:
         self.save()
 
     def loop(self):
-        require(self.run and self.run["started"] == self.args.resume,
-                "run --preflight first, use --resume only for a started run")
         self.run["started"] = True
         self.save()
         failures = 0
@@ -566,11 +579,12 @@ def main():
     elif args.preflight:
         shift.preflight()
     else:
+        require(shift.run and shift.run["started"] == args.resume,
+                "run --preflight first, use --resume only for a started run")
         try:
             shift.loop()
         except Exception as exc:
-            if shift.run:
-                shift.report(str(exc))
+            shift.report(str(exc))
             raise
         shift.report("Complete")
 
