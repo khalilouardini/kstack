@@ -1,6 +1,6 @@
 ---
 name: review-claude-pr
-version: 0.10.0
+version: 0.11.0
 description: Review an open agent-built PR, including one opened by a maintainer, and immediately post prioritized P0–P3 findings as the resolved reviewer account. Never edit, commit, push, approve or resolve. Use when asked to "review the bot's PR", "review this PR as Codex", "review PR #N", or "/review-claude-pr [PR# | URL]". (kstack)
 ---
 
@@ -161,17 +161,29 @@ Inspect the diff independently and post your own exact-head review.
 ## 2. Inspect exactly what would merge
 
 Read the applicable agent-instruction files (`AGENTS.md`, `CLAUDE.md`) and any
-project documents they require for the changed paths. Review the PR's merge-base
-diff, not a two-dot comparison against the current base tip.
-
-Resolve or fetch the base and PR head without changing the user's working
-branch, then run:
+project documents they require for the changed paths. Resolve or fetch the base
+and PR head without changing the user's working branch. On the first reviewed
+head, inspect the PR's full merge-base diff with these commands.
 
 ```bash
 MERGE_BASE=$(git merge-base "$REVIEW_HEAD" "$BASE_REF")
 git diff --name-status "$MERGE_BASE" "$REVIEW_HEAD"
 git diff --find-renames "$MERGE_BASE" "$REVIEW_HEAD"
 ```
+
+### Follow-up rounds (Round 2+)
+
+This scope is **prompt-level**. Count distinct reviewed heads, including a
+paired review as one head. Verify the fixes against all findings from the
+previous reviewed head. Audit only the incremental fix diff
+`git diff --find-renames <prev_reviewed_head>..<head>` for regressions.
+Stop if the previous reviewed head cannot be verified. Never start fresh
+adversarial fuzzing on untouched lines.
+
+Cap a newly noticed non-regression edge case at `P2` or put it in `Questions`,
+unless it meets `P0` or breaks a real dataset or contract. Apply §3 in all cases.
+
+### Inspect the selected diff
 
 If the PR head is not checked out, inspect it with Git plumbing (`git show`,
 `git grep`, and `git diff`) or use a disposable checkout. Do not alter
@@ -214,9 +226,9 @@ the commands above already do.
 - Cleanup is never a required step, and never shares a shell call with the
   review submission or its verification.
 
-For every changed path:
+For every changed path in the selected diff:
 
-1. Read the complete diff and enough surrounding code to understand the changed
+1. Read the selected diff and enough surrounding code to understand the changed
    behavior.
 2. Read affected callers, schemas, migrations, and tests, including unchanged
    contract partners.
@@ -224,7 +236,7 @@ For every changed path:
    affected scenario. The test invocation is `gates.test` from
    `.agents/stack.yml`; if it is null, do not invent one — refuse the proof step,
    naming the key.
-4. Continue through the complete diff after finding the first issue.
+4. Continue through the selected diff after finding the first issue.
 
 Flag a finding only when it is introduced by this PR, affects correctness,
 security, performance, or meaningful maintainability, has a concrete affected
@@ -288,11 +300,11 @@ so it takes effect for Codex and Antigravity reviewers and for standalone review
 ### Project proof gate
 
 If `review_gate.skill_path` is configured and any changed path matches
-`review_gate.scope`, read that skill and apply it against the same merge base
-and PR head. It takes an explicit PR number or `base_ref head_sha`, which is what
-this gate needs. Use the **tracked** copy at the configured path — never an
-untracked sibling copy, which is typically older and scoped to the current
-branch only.
+`review_gate.scope`, read that skill. Run it against the merge base and PR
+head in Round 1. For follow-ups, pass the previous reviewed head and current
+head as `base_ref head_sha` to keep proof within the selected diff. Use the
+**tracked** copy at the configured path. An untracked sibling copy may be
+older and scoped to the current branch only.
 
 Verify the dependency before relying on it, and **fail closed** if it is missing:
 
@@ -336,11 +348,24 @@ implementation.
 
 Priority meanings:
 
-- `P0`: universal release blocker, data loss, or critical security/correctness
-  failure.
-- `P1`: urgent defect that should be fixed next.
-- `P2`: ordinary defect that should be fixed before merge.
-- `P3`: low-impact but concrete improvement or recommendation.
+Apply this materiality rubric (**prompt-level**) and cite the affected input,
+caller or contract.
+
+- **`P0`** — data loss, security or authentication breach, crash or corruption
+  on a reachable production path, or silent violation of a declared repository
+  invariant on real inputs.
+- **`P1`** — a concrete defect in this PR that breaks a live caller, public API
+  or schema contract, ticket acceptance criterion, or real production or
+  fixture dataset. The following cases never qualify as `P1`. Cap them at `P2`.
+  - Failures on synthetic adversarial or fuzz inputs in modules with zero
+    production importers.
+  - Defects in offline heuristic or eval scripts outside declared negative
+    controls.
+  - Violations of rules deferred to a later milestone.
+- **`P2`** — a real edge-case defect or missing validation that breaks neither
+  current acceptance nor real datasets. Eligible for backlog follow-up from
+  Round 2 onward.
+- **`P3`** — a minor improvement. Never start another round for it.
 
 Put any non-blocking questions under `### Questions` after the assessment and before the marker.
 Mention material test gaps or residual risks in the review summary, but never

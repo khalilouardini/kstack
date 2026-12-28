@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+- Bound review rounds across invocations, escalate contested findings for a
+  human decision and limit plans, fixes and follow-up reviews to their scope.
 
 - `/overnight` runs sequential local prototype builds with per-feature checks,
   independent audits, resumable state and a morning report.

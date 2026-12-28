@@ -1,6 +1,6 @@
 ---
 name: review-comments
-version: 0.9.0
+version: 0.10.0
 description: Find unanswered PR feedback, make the warranted code fixes, and reply under the configured implementer identity using a per-command token that never switches global gh state. Use when asked to "answer the review comments", "reply to the review", "address the PR feedback", or "/review-comments [PR#]". (kstack)
 ---
 
@@ -84,6 +84,22 @@ a reply.
 If a non-null `$IMPLEMENTER` credential cannot be resolved, stop immediately and
 tell the user — never post review answers from the wrong identity.
 
+## Orchestrated mode (prompt-level)
+
+Under `/pr-loop --orchestrated`, verify the parent's decision against the
+journal, issue, PR, review ID and current head before editing and again before
+pushing. Only edit code for findings explicitly named in the parent's `FIX`.
+This rule takes precedence over all fix instructions, including those for
+paired reviews and gate repairs. Never auto-fix deferred or arbitrated `P2`
+findings. Reply with the parent's disposition or return undecided items to
+the parent.
+
+After CI release, never revoke release yourself. Before another push, require
+the parent to record `repair` and issue a new explicit `FIX`. Follow the
+[final CI procedure](../../linear/orchestrate/references/review.md#final-ci)
+to restore and verify the hold where applicable. Stop on missing or stale
+authority. Skipping the confirm gate grants no additional edit permission.
+
 ## What to scope
 
 1. **Bootstrap the verified maintainer token** using step 2 before the first read.
@@ -114,7 +130,7 @@ tell the user — never post review answers from the wrong identity.
 ## How to find the unanswered comments
 
 If `run-review` returned `reviews`, check both submitted IDs and engine
-markers at the pinned head. Fix a shared issue once and address each
+markers at the pinned head. Fix an authorized shared issue once and address each
 unanswered thread and summary, even when the same login posted both.
 
 A PR carries feedback on three surfaces. Prefix every read below with
@@ -174,7 +190,7 @@ implementer already replied to.
 
 ## How to answer each item (reply + fix)
 
-For every unanswered item, read the anchored file at `path` (and the `diff_hunk`) for full context, then classify:
+For every unanswered item, read the anchored file at `path` (and the `diff_hunk`) for full context, then classify. In orchestrated mode, skip each code change outside the parent's `FIX`.
 
 - **Change request** ("add statistics", "this should X", "fix this") → **make the code edit**, and add a regression test where it fits the consuming repo's test conventions. Draft a reply that says what you changed and why.
 - **Question** ("what does this constant mean?", "how is `converge_rounds` used?") → draft an explanatory reply. Make a code change only if the question exposes a real bug.

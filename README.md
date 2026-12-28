@@ -134,7 +134,7 @@ half-day estimate, refuses to estimate what it cannot name),
 | [`/review-claude-pr`](tools/github/review-claude-pr/SKILL.md) | Produces the review — P0–P3 findings as a comment review, marked with the head SHA |
 | [`/review-comments`](tools/github/review-comments/SKILL.md) | Answers existing comments — fixes the code, replies as the implementer, summary comment last |
 | [`/triage-watch`](tools/github/triage-watch/SKILL.md) | Read-only local PR table and merge plan by Linear project and GitHub label, with review rounds and deferred CI |
-| [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Runs both halves with a durable finding ledger and a default cap of two rounds |
+| [`/pr-loop`](tools/github/pr-loop/SKILL.md) | Checks for repeated findings and limits reviews per invocation and per PR |
 
 **The first review tries two engines. One is enough.** Run `/pr-loop 123`
 without flags. For Claude work, Codex (Astra) and Antigravity (Neon) both
@@ -152,8 +152,11 @@ is an explicit exception for repositories without CI and is stated in the
 report. Its optional `--merge` path requires explicit authorization and its
 additional merge gates. `/land` always stops at the PR.
 
-`/pr-loop <PR#>` announces a two-round default. Use `--max-rounds 3`, for
-example, for high-risk engine changes. Reviewers raise paperwork and tracker
+`/pr-loop <PR#>` defaults to two rounds per invocation (`--max-rounds`)
+and three distinct reviewed heads across invocations (`review_loop` in
+[project configuration](CONVENTIONS.md#2-per-project-configuration--agentsstackyml)).
+From Round 2, standalone P2/P3-only reports stop for arbitration.
+Reviewers raise paperwork and tracker
 observations once under Questions. They can block on these issues only for
 a concrete defect in a changed governance script, validator or contract schema.
 
@@ -196,9 +199,9 @@ For an explicitly authorized batch of two or three tickets, the Claude Desktop
 parent can run `/orchestrate`. It checks each plan and supervises each child's
 `/land` and `/pr-loop --orchestrated`. After round two it immediately
 arbitrates non-blocking findings and records valid P2s as Linear follow-ups.
-P0/P1 always require a fix and fresh independent review. The parent releases
-deferred CI on the final integrated head and verifies each merge in
-`/triage` order. This requires a live parent that can resume its children and
+At the journal cap any findings, including P0/P1, require a human decision.
+The parent releases deferred CI on the final integrated head and verifies
+each merge in `/triage` order. This requires a live parent that can resume its children and
 the deferred CI protocol for repositories with CI. Resume an interrupted
 batch with `/orchestrate <journal-path>` in the same parent.
 

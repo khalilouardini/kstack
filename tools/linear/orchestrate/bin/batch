@@ -12,6 +12,9 @@ import sys
 import tempfile
 
 
+HELD = ('ARBITRATE', 'ESCALATE_HUMAN')
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -35,12 +38,13 @@ def sha(event, field='head'):
     return value
 
 
-def add_track(tracks, event):
+def add_track(tracks, event, max_rounds):
     issue, child = string(event, 'issue'), string(event, 'child')
     project = string(event, 'project')
     require(issue not in tracks and all(t['child'] != child for t in tracks.values()),
             'duplicate issue or child')
-    tracks[issue] = dict(child=child, project=project, action='PLAN', rounds=0, reviews={})
+    tracks[issue] = dict(child=child, project=project, action='PLAN', rounds=0,
+                         max_rounds=max_rounds, reviews={})
 
 
 def invalidate_release(track):
@@ -100,7 +104,11 @@ def observe(track, event):
     track['rounds'] = len(track['reviews'])
     priorities = [p for _, p in findings]
     worst = min(priorities, default=4)
-    if worst <= 1 or (worst == 2 and track['rounds'] == 1):
+    # An early arbitration can also grant just one more reviewed head.
+    extra_round = track.pop('extra_round', False)
+    if findings and (track['rounds'] >= track['max_rounds'] or extra_round):
+        action = 'ESCALATE_HUMAN'
+    elif worst <= 1 or (worst == 2 and track['rounds'] == 1):
         action = 'FIX_AND_REREVIEW'
     elif findings:
         action = 'ARBITRATE'
@@ -115,15 +123,17 @@ def apply(tracks, event):
     track = tracks[issue]
     require(track['child'] == string(event, 'child'), 'wrong child')
     require(track['action'] != 'MERGED', 'already merged')
+    require(track['action'] != 'PARKED', 'track parked')
     if kind == 'plan':
         digest = string(event, 'digest')
         require(re.fullmatch('[a-f0-9]{64}', digest), 'invalid plan digest')
         string(event, 'evidence')
         if track.get('digest') == digest:
             return
+        require(track['action'] not in HELD, 'human_override required before changing plan')
         invalidate_release(track)
         track['digest'] = digest
-        if track['action'] != 'REPAIR':
+        if track['action'] != 'REPAIR' and not track.get('extra_round'):
             track['action'] = 'BUILD'
         return
     require('digest' in track, 'plan not approved')
@@ -138,6 +148,9 @@ def apply(tracks, event):
             if track['action'] == 'BUILD':
                 track['action'] = 'REVIEW'
             return
+        require(track['action'] not in HELD, 'human_override fix required before binding a new head')
+        require(not track.get('extra_round') or track['action'] == 'FIX_AND_REREVIEW',
+                'review the authorized fix before binding another head')
         require(head not in track['reviews'], 'previously reviewed head, reconcile before reuse')
         track.update(pr=pr, branch=branch, head=head, action='REVIEW')
         invalidate_release(track)
@@ -148,14 +161,29 @@ def apply(tracks, event):
     if kind == 'review':
         observe(track, event)
         return
-    require(number(event, 'review_id') == track['review_id'], 'review changed')
+    require(number(event, 'review_id') == track.get('review_id'), 'review changed')
     evidence = string(event, 'evidence')
-    if kind == 'repair':
+    if kind == 'human_override':
+        require(track['action'] in HELD, 'no arbitration or escalation pending')
+        decision = string(event, 'decision')
+        require(decision in ('fix', 'arbitrate', 'park'), 'invalid decision')
+        if decision == 'fix':
+            track['max_rounds'] += 1
+            track.update(action='FIX_AND_REREVIEW', extra_round=True)
+        else:
+            track['action'] = 'ARBITRATE' if decision == 'arbitrate' else 'PARKED'
+    elif kind == 'repair':
         require(track['action'] in ('VERIFY_CI', 'RECHECK_MERGE'), 'no release to invalidate')
         invalidate_release(track)
         track['action'] = 'REPAIR'
+    elif kind == 'escalate':
+        require(track['action'] == 'FIX_AND_REREVIEW' and not track.get('extra_round')
+                and min(track['priorities']) == 1,
+                'early escalation requires a contested P1 without P0')
+        track['action'] = 'ESCALATE_HUMAN'
     elif kind == 'arbitrate':
-        require(track['action'] == 'FIX_AND_REREVIEW' and min(track['priorities']) == 2,
+        require(track['action'] == 'FIX_AND_REREVIEW' and not track.get('extra_round')
+                and min(track['priorities']) == 2,
                 'early arbitration requires P2 without P0 or P1')
         track['action'] = 'ARBITRATE'
     elif kind == 'release':
@@ -184,9 +212,10 @@ def apply(tracks, event):
 def replay(events):
     start = events[0]
     require(start['event'] == 'start', 'missing start event')
+    max_rounds = number(start, 'max_rounds') if 'max_rounds' in start else 3
     tracks = {}
     for item in start['tracks']:
-        add_track(tracks, item)
+        add_track(tracks, item, max_rounds)
     require(tracks and sorted(tracks) == sorted(start['selected']), 'incomplete dispatch')
     require(2 <= len(tracks) <= 3, 'expected two or three implementation tickets')
     parent = string(start, 'parent')

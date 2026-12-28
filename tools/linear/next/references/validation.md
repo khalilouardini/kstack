@@ -88,6 +88,9 @@ ranking. A missing IN line excludes G even with top tracker priority.
   section including its v2 marker. Each partial contract stops. With no
   headings, marker or v2 record, reconstruct verified legacy requirements
   in the plan only. Unresolved gaps still stop.
+- Give an authorized batch parent a plan for three named consumers. Omit
+  a field required only by the third from `7. Contract`. Expect the parent
+  to return the plan for revision before recording a `plan` approval.
 - Compare the ten numbered lines in chat and the issue's `## Plan` comment.
   Replaying a verified write or recovering a timeout creates no duplicate.
   A changed base requires a new revision and approval. A wrong issue, lost

@@ -61,6 +61,11 @@ overnight:                      # optional, local experiments only
 review_gate:
   skill_path: <path|null>       # project "prove the bug" review skill (e.g. review-engine)
   scope: <glob|null>            # diff paths that trigger it
+review_loop:                    # optional per-PR limits across invocations
+  max_total_rounds: 3           # distinct reviewed heads, including paired reviews
+  max_file_rounds: 2            # distinct heads with P0–P2 findings per path
+  max_prod_growth_pct: 40       # additions over Round 1, both limits must be exceeded
+  max_prod_growth_lines: 200
 review_model:                   # which model reviews, and how hard — pr-loop only
   slug: <model-slug|null>       # ordinary first review and fallback for follow-ups
   followup_slug: <model-slug|null>  # after a submitted Codex review
@@ -153,6 +158,16 @@ this machine does not hold, before anything posts. Reviews and answered threads 
 to the account that wrote them and the loop ledger to the machine, so run one PR's review loop
 from one machine. Another machine's review does not satisfy `/triage` or `/pr-loop`
 here, because each checks the review's author against its resolved reviewer account.
+
+`/pr-loop` uses the `review_loop` defaults above for missing or null settings.
+Use integers, positive for `max_total_rounds` and nonnegative for the others.
+The controller passes these limits to `tools/github/pr-loop/bin/loop-guard`
+(prompt-level). The helper checks the supplied evidence and persists the
+baseline and distinct heads in per-PR state. A paired review counts once.
+`--max-rounds` sets only the invocation budget. The batch journal separately
+enforces `start.max_rounds` per track (default 3). Neither limit overrides the
+other. See [the review procedure](tools/github/pr-loop/SKILL.md#the-round)
+for exclusions and one-round human overrides.
 
 `/pr-loop` uses documented defaults for missing or null `review_model`,
 `claude_review_model` and `antigravity_review_model` settings.
