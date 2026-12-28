@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `/overnight` runs sequential local prototype builds with per-feature checks,
+  independent audits, resumable state and a morning report.
+
 - Linear delivery tickets carry checked upstream dependencies, consumer interfaces
   and exclusions. Dispatch verifies decisions, posts the approval plan on the
   issue and reads Plan Check replies before edits. Unversioned roadmap archives

@@ -57,6 +57,12 @@ gates:
                                  # Declare it even when typecheck passes: a green
                                  # typecheck does not prove the build is green.
 
+# Optional local /overnight experiments. Scope and workspace contracts,
+# root host rules and .agents/stack.yml are already protected.
+overnight:
+  forbidden_paths: []            # e.g. ["docs/product/scope*.md"]
+  setup_cmd: null                # reviewed during setup, e.g. "npm ci"
+
 # A project-local "prove the bug" review skill, if this repo has one. Stack
 # review skills defer to it when the diff falls inside `scope`, instead of
 # reviewing those paths themselves.
